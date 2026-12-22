@@ -52,11 +52,21 @@ class CentralOrchestrator:
         self.risk_manager = None
 
         if simulation_engine is not None:
-            account = simulation_engine.get_account()
-            self.risk_manager = RiskManager(
-                capital=account["initial_balance"],
-                simulation_engine=simulation_engine,
+            # Reutiliza o RiskManager dono do motor (mesma chave de
+            # autorizacao); motores de teste sem risk_manager mantem o
+            # comportamento anterior de criacao independente.
+            existing_risk_manager = getattr(
+                simulation_engine, "risk_manager", None
             )
+
+            if existing_risk_manager is not None:
+                self.risk_manager = existing_risk_manager
+            else:
+                account = simulation_engine.get_account()
+                self.risk_manager = RiskManager(
+                    capital=account["initial_balance"],
+                    simulation_engine=simulation_engine,
+                )
 
         self.interval_ms = {
             "1m": 60_000,
@@ -310,12 +320,24 @@ class CentralOrchestrator:
                             f"Ja existe uma posicao aberta para {normalized_asset}."
                         )
                     else:
+                        authorization = (
+                            self.risk_manager.issue_authorization(
+                                asset=normalized_asset,
+                                side=side,
+                                entry=market["preco"],
+                                stop=stop_price,
+                                quantity=risk_assessment[
+                                    "quantidade_calculada"
+                                ],
+                            )
+                        )
                         simulation_result = self.simulation_engine.open_position(
                             asset=normalized_asset,
                             side=side,
-                            quantity=risk_assessment["quantidade_calculada"],
+                            quantity=authorization.quantity_approved,
                             market_price=market["preco"],
                             stop_price=stop_price,
+                            authorization=authorization,
                         )
                         simulation_opened = True
                         simulation_status = "POSICAO_SIMULADA_ABERTA"

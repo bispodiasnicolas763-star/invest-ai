@@ -26,6 +26,39 @@ class TestRiskSimulationIntegration(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def authorized_open(
+        self,
+        engine,
+        asset,
+        side,
+        quantity,
+        market_price,
+        stop_price=None,
+        **kwargs,
+    ):
+        """Abre pelo fluxo autorizado (Risk Gate) exigido pelo motor."""
+        if stop_price is None:
+            factor = 0.99 if side == "LONG" else 1.01
+            stop_price = market_price * factor
+
+        authorization = engine.risk_manager.issue_authorization(
+            asset=asset,
+            side=side,
+            entry=market_price,
+            stop=stop_price,
+            quantity=quantity,
+        )
+
+        return engine.open_position(
+            asset,
+            side,
+            quantity,
+            market_price,
+            stop_price=stop_price,
+            authorization=authorization,
+            **kwargs,
+        )
+
     def test_long_accounts_for_fees_and_slippage(self):
         result = self.risk.evaluate(
             entry=100,
@@ -74,7 +107,7 @@ class TestRiskSimulationIntegration(unittest.TestCase):
             self.risk.evaluate(100, 95)
 
     def test_existing_exposure_is_deducted(self):
-        self.engine.open_position(
+        self.authorized_open(self.engine, 
             asset="EXISTING",
             side="LONG",
             quantity=1,
@@ -93,7 +126,7 @@ class TestRiskSimulationIntegration(unittest.TestCase):
         )
 
     def test_daily_realized_loss_blocks_new_position(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             asset="LOSS",
             side="LONG",
             quantity=1,

@@ -22,8 +22,41 @@ class TestSimulationStops(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def authorized_open(
+        self,
+        engine,
+        asset,
+        side,
+        quantity,
+        market_price,
+        stop_price=None,
+        **kwargs,
+    ):
+        """Abre pelo fluxo autorizado (Risk Gate) exigido pelo motor."""
+        if stop_price is None:
+            factor = 0.99 if side == "LONG" else 1.01
+            stop_price = market_price * factor
+
+        authorization = engine.risk_manager.issue_authorization(
+            asset=asset,
+            side=side,
+            entry=market_price,
+            stop=stop_price,
+            quantity=quantity,
+        )
+
+        return engine.open_position(
+            asset,
+            side,
+            quantity,
+            market_price,
+            stop_price=stop_price,
+            authorization=authorization,
+            **kwargs,
+        )
+
     def test_long_stop_triggers(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100, stop_price=95
         )
         result = self.engine.monitor_stops({"BTCUSDT": 94})
@@ -35,7 +68,7 @@ class TestSimulationStops(unittest.TestCase):
         )
 
     def test_short_stop_triggers(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "SHORT", 1, 100, stop_price=105
         )
         result = self.engine.monitor_stops({"BTCUSDT": 106})
@@ -47,7 +80,7 @@ class TestSimulationStops(unittest.TestCase):
         )
 
     def test_stop_not_triggered(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100, stop_price=95
         )
         result = self.engine.monitor_stops({"BTCUSDT": 96})
@@ -59,7 +92,7 @@ class TestSimulationStops(unittest.TestCase):
         )
 
     def test_stop_persists_after_restart(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 1, stop_price=0.9
         )
 
@@ -88,9 +121,16 @@ class TestSimulationStops(unittest.TestCase):
             )
 
     def test_positions_without_stop_are_reported(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
+        # Posicao legada sem stop: fixture de dados (nao usa o gate).
+        with self.engine._connect() as db:
+            db.execute(
+                "UPDATE sim_positions SET stop_price = NULL "
+                "WHERE id = ?",
+                (position["id"],),
+            )
         result = self.engine.monitor_stops({"BTCUSDT": 80})
 
         self.assertIn(position["id"], result["unprotected"])
@@ -101,7 +141,7 @@ class TestSimulationStops(unittest.TestCase):
         )
 
     def test_existing_position_can_receive_stop(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
         updated_position = self.engine.set_position_stop(
@@ -111,7 +151,7 @@ class TestSimulationStops(unittest.TestCase):
         self.assertAlmostEqual(updated_position["stop_price"], 95)
 
     def test_missing_market_price_is_reported(self):
-        self.engine.open_position(
+        self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100, stop_price=95
         )
         result = self.engine.monitor_stops({})
@@ -120,7 +160,7 @@ class TestSimulationStops(unittest.TestCase):
         self.assertEqual(result["closed_count"], 0)
 
     def test_execution_remains_disabled(self):
-        self.engine.open_position(
+        self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100, stop_price=95
         )
         result = self.engine.monitor_stops({"BTCUSDT": 94})
