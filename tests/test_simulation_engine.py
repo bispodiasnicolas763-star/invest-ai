@@ -23,6 +23,39 @@ class TestSimulationEngine(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def authorized_open(
+        self,
+        engine,
+        asset,
+        side,
+        quantity,
+        market_price,
+        stop_price=None,
+        **kwargs,
+    ):
+        """Abre pelo fluxo autorizado (Risk Gate) exigido pelo motor."""
+        if stop_price is None:
+            factor = 0.99 if side == "LONG" else 1.01
+            stop_price = market_price * factor
+
+        authorization = engine.risk_manager.issue_authorization(
+            asset=asset,
+            side=side,
+            entry=market_price,
+            stop=stop_price,
+            quantity=quantity,
+        )
+
+        return engine.open_position(
+            asset,
+            side,
+            quantity,
+            market_price,
+            stop_price=stop_price,
+            authorization=authorization,
+            **kwargs,
+        )
+
     def test_account_initialization(self):
         account = self.engine.get_account()
 
@@ -33,7 +66,7 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertEqual(account["execution"], "DISABLED")
 
     def test_open_long_position(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
 
@@ -44,7 +77,7 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertAlmostEqual(position["entry_fee"], 0.10005)
 
     def test_open_short_position(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "SHORT", 1, 100
         )
 
@@ -52,7 +85,7 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertAlmostEqual(position["entry_price"], 99.95)
 
     def test_close_long_with_profit(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
 
@@ -68,7 +101,7 @@ class TestSimulationEngine(unittest.TestCase):
         )
 
     def test_close_short_with_profit(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "SHORT", 1, 100
         )
 
@@ -84,7 +117,7 @@ class TestSimulationEngine(unittest.TestCase):
         )
 
     def test_close_long_with_loss(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
 
@@ -106,18 +139,18 @@ class TestSimulationEngine(unittest.TestCase):
             max_exposure_pct=50,
         )
 
-        limited_engine.open_position(
-            "BTCUSDT", "LONG", 4, 100
+        self.authorized_open(limited_engine, 
+            "BTCUSDT", "LONG", 1, 100
         )
 
         with self.assertRaises(SimulationError):
-            limited_engine.open_position(
+            self.authorized_open(limited_engine, 
                 "ETHUSDT", "LONG", 2, 100
             )
 
     def test_insufficient_balance(self):
         with self.assertRaises(SimulationError):
-            self.engine.open_position(
+            self.authorized_open(self.engine, 
                 "BTCUSDT", "LONG", 20, 100
             )
 
@@ -146,7 +179,7 @@ class TestSimulationEngine(unittest.TestCase):
                     )
 
     def test_cannot_close_position_twice(self):
-        position = self.engine.open_position(
+        position = self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
 
@@ -156,7 +189,7 @@ class TestSimulationEngine(unittest.TestCase):
             self.engine.close_position(position["id"], 120)
 
     def test_persistence(self):
-        self.engine.open_position(
+        self.authorized_open(self.engine, 
             "BTCUSDT", "LONG", 1, 100
         )
 
@@ -180,7 +213,7 @@ class TestSimulationEngine(unittest.TestCase):
 
 
     def test_mark_to_market_long(self):
-        position = self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        position = self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         result = self.engine.get_account_valuation({"BTCUSDT": 110})
         self.assertEqual(result["positions"][0]["position_id"], position["id"])
         self.assertGreater(result["unrealized_gross_pnl"], 0)
@@ -188,20 +221,20 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertAlmostEqual(result["equity"], result["equity_reconciliation"], places=8)
 
     def test_mark_to_market_short(self):
-        self.engine.open_position("BTCUSDT", "SHORT", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "SHORT", 1, 100)
         result = self.engine.get_account_valuation({"BTCUSDT": 90})
         self.assertGreater(result["unrealized_gross_pnl"], 0)
         self.assertGreater(result["unrealized_net_pnl"], 0)
         self.assertAlmostEqual(result["equity"], result["equity_reconciliation"], places=8)
 
     def test_mark_to_market_loss(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         result = self.engine.get_account_valuation({"BTCUSDT": 90})
         self.assertLess(result["unrealized_gross_pnl"], 0)
         self.assertLess(result["unrealized_net_pnl"], 0)
 
     def test_mark_to_market_missing_price(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         with self.assertRaises(SimulationError):
             self.engine.get_account_valuation({})
 
@@ -218,22 +251,22 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertEqual(result["closed_positions"], 0)
 
     def test_mark_to_market_after_realized_trade(self):
-        position = self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        position = self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         closed = self.engine.close_position(position["id"], 110)
         result = self.engine.get_account_valuation({})
         self.assertAlmostEqual(result["realized_net_pnl"], closed["net_pnl"])
         self.assertAlmostEqual(result["equity"], 1000.0 + closed["net_pnl"], places=7)
 
     def test_mark_to_market_preserves_get_account(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         before = self.engine.get_account()
         self.engine.get_account_valuation({"BTCUSDT": 120})
         after = self.engine.get_account()
         self.assertEqual(before, after)
 
     def test_mark_to_market_multiple_positions(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
-        self.engine.open_position("ETHUSDT", "SHORT", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "ETHUSDT", "SHORT", 0.5, 100)
         result = self.engine.get_account_valuation({
             "btcusdt": 110,
             "ETHUSDT": 90,
@@ -263,7 +296,7 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertEqual(snapshot["drawdown_pct"], 0.0)
 
     def test_drawdown_after_equity_loss(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         self.engine.record_equity_snapshot({"BTCUSDT": 120})
         self.engine.record_equity_snapshot({"BTCUSDT": 90})
 
@@ -273,7 +306,7 @@ class TestSimulationEngine(unittest.TestCase):
         self.assertGreater(result["drawdown_pct"], 0)
 
     def test_drawdown_resets_at_new_peak(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
         self.engine.record_equity_snapshot({"BTCUSDT": 120})
         self.engine.record_equity_snapshot({"BTCUSDT": 90})
         self.engine.record_equity_snapshot({"BTCUSDT": 130})
@@ -323,7 +356,7 @@ class TestSimulationEngine(unittest.TestCase):
                     self.engine.get_equity_history(limit=limit)
 
     def test_snapshot_missing_market_price_does_not_record(self):
-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
 
         with self.assertRaises(SimulationError):
             self.engine.record_equity_snapshot({})

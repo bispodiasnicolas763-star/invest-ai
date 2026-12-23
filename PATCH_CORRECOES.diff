@@ -1,0 +1,511 @@
+--- a/core/risk/manager.py
++++ b/core/risk/manager.py
+@@ -106,6 +106,7 @@
+                 "fee_rate",
+                 "slippage_rate",
+                 "max_exposure_pct",
++                "get_open_risk_estimate",
+             )
+             if any(not hasattr(simulation_engine, name) for name in required):
+                 raise ValueError("SimulationEngine incompativel.")
+@@ -220,7 +221,9 @@
+                 "limite_diario": round(daily_limit, 4),
+                 "perda_acumulada": round(daily_loss, 4),
+                 "perda_diaria_restante": round(remaining_daily, 4),
+-                "quantidade_calculada": round(quantity, 8),
++                # Mantem precisao interna completa; arredondamento aqui
++                # causava recusas espurias em autorizacoes de maximo.
++                "quantidade_calculada": quantity,
+                 "exposicao": round(notional, 4),
+                 "perda_potencial": round(potential_loss, 4),
+                 "execution": "DISABLED",
+@@ -240,14 +243,25 @@
+         )
+         accumulated_loss = max(0.0, -daily_net_pnl)
+ 
++        # Reserva o risco potencial das posicoes abertas dentro do limite
++        # diario. Posicoes legadas sem stop tornam o risco indeterminado:
++        # nesse caso o gate bloqueia novas aberturas (fail-closed).
++        open_risk = self._number(
++            engine.get_open_risk_estimate(),
++            "Risco agregado em aberto",
++        )
++        if open_risk < 0:
++            raise ValueError("Risco agregado em aberto invalido.")
++
+         daily_limit = self.capital * self.daily_loss_pct / 100
+-        remaining_daily = daily_limit - accumulated_loss
++        remaining_daily = daily_limit - accumulated_loss - open_risk
+ 
+         if remaining_daily <= 1e-12:
+             return self._blocked(
+                 "LIMITE_DIARIO_ATINGIDO",
+                 limite_diario=round(daily_limit, 4),
+                 perda_acumulada=round(accumulated_loss, 4),
++                risco_aberto=round(open_risk, 4),
+                 pnl_realizado_diario=round(daily_net_pnl, 4),
+             )
+ 
+--- a/simulation/engine.py
++++ b/simulation/engine.py
+@@ -24,7 +24,7 @@
+ AUTHORIZATION_PRICE_TOLERANCE = 0.01
+ 
+ # Tolerancia numerica para comparacao de quantidades aprovadas.
+-QUANTITY_EPSILON = 1e-9
++QUANTITY_EPSILON = 1e-12
+ 
+ 
+ class SimulationEngine:
+@@ -420,19 +420,22 @@
+         notional = quantity * execution_price
+         fee = notional * self.fee_rate
+ 
+-        # RISK GATE: fronteira obrigatoria. Nenhuma abertura atravessa
+-        # sem autorizacao valida e revalidada contra o estado atual.
+-        self._authorize_open(
+-            asset=asset,
+-            side=side,
+-            quantity=quantity,
+-            market_price=market_price,
+-            stop_price=stop_price,
+-            authorization=authorization,
+-        )
+-
++        # A transacao de escrita e adquirida ANTES da revalidacao.
++        # SQLite BEGIN IMMEDIATE serializa escritores; assim PnL, saldo,
++        # exposicao e risco aberto nao podem mudar entre o gate e o commit.
+         with self._connect() as db:
+             db.execute("BEGIN IMMEDIATE")
++
++            # RISK GATE: revalidacao ocorre dentro da mesma transacao que
++            # consome o nonce e grava saldo, posicao e evento.
++            self._authorize_open(
++                asset=asset,
++                side=side,
++                quantity=quantity,
++                market_price=market_price,
++                stop_price=stop_price,
++                authorization=authorization,
++            )
+ 
+             # Uso unico confirmado dentro da mesma transacao: ou a
+             # posicao inteira e gravada, ou nada (inclusive o nonce).
+@@ -539,11 +542,23 @@
+                     raise ValueError(
+                         "Stop LONG deve ficar abaixo da entrada."
+                     )
++                old_stop = position["stop_price"]
++                if old_stop is not None and stop_price < old_stop:
++                    raise RiskAuthorizationError(
++                        "Stop LONG nao pode ser afastado sem novo fluxo "
++                        "de autorizacao de risco."
++                    )
+             else:
+                 if stop_price <= position["entry_price"]:
+                     raise ValueError(
+                         "Stop SHORT deve ficar acima da entrada."
+                     )
++                old_stop = position["stop_price"]
++                if old_stop is not None and stop_price > old_stop:
++                    raise RiskAuthorizationError(
++                        "Stop SHORT nao pode ser afastado sem novo fluxo "
++                        "de autorizacao de risco."
++                    )
+ 
+             db.execute("""
+                 UPDATE sim_positions
+@@ -588,6 +603,7 @@
+ 
+         checked = 0
+         closed = []
++        errors = []
+         unprotected = []
+         missing_prices = []
+ 
+@@ -615,23 +631,33 @@
+             )
+ 
+             if triggered:
+-                result = self.close_position(
+-                    position_id,
+-                    market_price,
+-                )
+-                closed.append({
+-                    "position_id": position_id,
+-                    "asset": asset,
+-                    "side": position["side"],
+-                    "stop_price": stop,
+-                    "market_price": market_price,
+-                    "position": result,
+-                })
++                try:
++                    result = self.close_position(
++                        position_id,
++                        market_price,
++                    )
++                    closed.append({
++                        "position_id": position_id,
++                        "asset": asset,
++                        "side": position["side"],
++                        "stop_price": stop,
++                        "market_price": market_price,
++                        "position": result,
++                    })
++                except Exception as error:
++                    # Uma falha nao pode interromper a verificacao das
++                    # demais posicoes abertas.
++                    errors.append({
++                        "position_id": position_id,
++                        "asset": asset,
++                        "error": str(error),
++                    })
+ 
+         return {
+             "checked": checked,
+             "closed": closed,
+             "closed_count": len(closed),
++            "errors": errors,
+             "unprotected": unprotected,
+             "missing_prices": sorted(set(missing_prices)),
+             "execution": "DISABLED",
+@@ -1029,6 +1055,44 @@
+ 
+             return float(row[0])
+ 
++    def get_open_risk_estimate(self):
++        """Risco conservador agregado das posicoes abertas ate seus stops.
++
++        Inclui taxa de entrada ja paga, perda adversa ate o stop,
++        slippage e taxa estimada de saida. Posicao sem stop retorna um
++        valor sentinela finito muito alto para bloquear novas aberturas.
++        """
++        with self._connect() as db:
++            rows = db.execute(
++                """
++                SELECT side, quantity, entry_price, entry_fee, stop_price
++                FROM sim_positions
++                WHERE account_id = ? AND status = 'OPEN'
++                """,
++                (self.account_id,),
++            ).fetchall()
++
++        total = 0.0
++        for row in rows:
++            stop = row["stop_price"]
++            if stop is None:
++                return 1e300
++
++            qty = float(row["quantity"])
++            entry = float(row["entry_price"])
++            stop = float(stop)
++            if row["side"] == "LONG":
++                exit_price = stop * (1 - self.slippage_rate)
++                gross_loss = max(0.0, (entry - exit_price) * qty)
++            else:
++                exit_price = stop * (1 + self.slippage_rate)
++                gross_loss = max(0.0, (exit_price - entry) * qty)
++
++            exit_fee = abs(exit_price * qty) * self.fee_rate
++            total += float(row["entry_fee"]) + gross_loss + exit_fee
++
++        return total
++
+     def get_account(self):
+         with self._connect() as db:
+             account = db.execute("""
+--- a/markets/data_feed.py
++++ b/markets/data_feed.py
+@@ -1,18 +1,16 @@
++import math
+ import requests
+ import sqlite3
+ from pathlib import Path
+ from datetime import datetime, timezone
+ 
+ BASE_URL = "https://data-api.binance.vision/api/v3/klines"
+-
+ DB_PATH = Path("memory/invest.db")
+-
+ ASSETS = ["BTCUSDT", "ETHUSDT", "XRPUSDT"]
+ 
+ 
+ def initialize_table():
+     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+-
+     with sqlite3.connect(DB_PATH) as db:
+         db.execute("""
+         CREATE TABLE IF NOT EXISTS market_candles (
+@@ -33,73 +31,84 @@
+ def fetch_candles(symbol, interval="1m", limit=100):
+     response = requests.get(
+         BASE_URL,
+-        params={
+-            "symbol": symbol,
+-            "interval": interval,
+-            "limit": limit
+-        },
+-        timeout=15
++        params={"symbol": symbol, "interval": interval, "limit": limit},
++        timeout=15,
+     )
+-
+     response.raise_for_status()
+     data = response.json()
+-
+     if not isinstance(data, list) or not data:
+         raise ValueError("Resposta de mercado invalida")
+-
+     return data
+ 
+ 
+ def save_candles(symbol, candles, interval="1m"):
++    """Insere ou atualiza candles; valida OHLCV antes de persistir."""
++    if not isinstance(symbol, str) or not symbol.strip():
++        raise ValueError("Ativo invalido.")
++    if not isinstance(candles, (list, tuple)) or not candles:
++        raise ValueError("Lista de candles vazia ou invalida.")
++
++    normalized_symbol = symbol.strip().upper()
+     saved = 0
+-
+     with sqlite3.connect(DB_PATH) as db:
+         for candle in candles:
+-            db.execute("""
+-            INSERT OR IGNORE INTO market_candles
+-            (asset, interval, open_time, open, high, low, close, volume)
+-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
++            if not isinstance(candle, (list, tuple)) or len(candle) < 6:
++                raise ValueError("Candle deve conter ao menos 6 campos.")
++            try:
++                open_time = int(candle[0])
++                open_price, high, low, close, volume = (
++                    float(candle[i]) for i in range(1, 6)
++                )
++            except (TypeError, ValueError, OverflowError) as error:
++                raise ValueError("Candle contem valores invalidos.") from error
++
++            values = (open_price, high, low, close, volume)
++            if any(not math.isfinite(value) for value in values):
++                raise ValueError("OHLCV deve conter apenas valores finitos.")
++            if min(open_price, high, low, close) <= 0 or volume < 0:
++                raise ValueError(
++                    "Precos devem ser positivos e volume nao negativo."
++                )
++            if high < max(open_price, close) or low > min(open_price, close):
++                raise ValueError("Relacao OHLC invalida.")
++            if high < low:
++                raise ValueError("Maxima menor que minima.")
++
++            cursor = db.execute("""
++                INSERT INTO market_candles
++                (asset, interval, open_time, open, high, low, close, volume)
++                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
++                ON CONFLICT(asset, interval, open_time) DO UPDATE SET
++                    open = excluded.open,
++                    high = excluded.high,
++                    low = excluded.low,
++                    close = excluded.close,
++                    volume = excluded.volume
+             """, (
+-                symbol,
+-                interval,
+-                int(candle[0]),
+-                float(candle[1]),
+-                float(candle[2]),
+-                float(candle[3]),
+-                float(candle[4]),
+-                float(candle[5])
++                normalized_symbol, interval, open_time,
++                open_price, high, low, close, volume,
+             ))
+-
+-            saved += db.execute(
+-                "SELECT changes()"
+-            ).fetchone()[0]
+-
++            saved += max(cursor.rowcount, 0)
+     return saved
+ 
+ 
+ def main():
+     initialize_table()
+-
+     print("INVEST AI - MARKET DATA ENGINE")
+     print("Horario UTC:", datetime.now(timezone.utc))
+     print("-" * 40)
+-
+     for asset in ASSETS:
+         try:
+             candles = fetch_candles(asset)
+             saved = save_candles(asset, candles)
+-
+             latest = float(candles[-1][4])
+-
+-            print(f"\nAtivo: {asset}")
++            print(f"\\nAtivo: {asset}")
+             print(f"Preco: {latest}")
+             print(f"Candles recebidos: {len(candles)}")
+             print(f"Novos registros: {saved}")
+-
+         except Exception as error:
+-            print(f"\nFalha em {asset}: {error}")
+-
+-    print("\nColeta concluida.")
++            print(f"\\nFalha em {asset}: {error}")
++    print("\\nColeta concluida.")
+     print("Execucao financeira: DESATIVADA")
+ 
+ 
+--- a/tests/test_risk_gate.py
++++ b/tests/test_risk_gate.py
+@@ -1,5 +1,6 @@
+ import dataclasses
+ import tempfile
++import sqlite3
+ import unittest
+ from pathlib import Path
+ from unittest.mock import patch
+@@ -391,6 +392,57 @@
+                 "BTCUSDT", "LONG", 1, 100, stop_price=95
+             )
+ 
++    def test_revalidation_happens_after_immediate_transaction_lock(self):
++        auth = self.issue(quantity=0.1)
++        original = self.engine._authorize_open
++        observed = {"locked": False}
++
++        def assert_lock_then_authorize(**kwargs):
++            probe = sqlite3.connect(self.db_path, timeout=0.05)
++            try:
++                with self.assertRaises(sqlite3.OperationalError):
++                    probe.execute("BEGIN IMMEDIATE")
++                observed["locked"] = True
++            finally:
++                probe.close()
++            return original(**kwargs)
++
++        with patch.object(
++            self.engine, "_authorize_open",
++            side_effect=assert_lock_then_authorize,
++        ):
++            self.open(quantity=0.1, authorization=auth)
++
++        self.assertTrue(observed["locked"])
++
++    def test_open_risk_is_reserved_against_daily_loss_limit(self):
++        auth = self.issue(quantity=1.0, entry=100.0, stop=99.0)
++        self.open(quantity=1.0, authorization=auth)
++        risk = self.engine.get_open_risk_estimate()
++        assessment = self.engine.risk_manager.evaluate(
++            entry=100.0, stop=99.0, side="LONG"
++        )
++        self.assertGreater(risk, 0)
++        self.assertLess(
++            assessment["risco_efetivo"],
++            self.engine.initial_balance
++            * self.engine.risk_manager.daily_loss_pct / 100,
++        )
++
++    def test_unprotected_open_position_blocks_new_risk(self):
++        auth = self.issue(quantity=0.1)
++        position = self.open(quantity=0.1, authorization=auth)
++        with self.engine._connect() as db:
++            db.execute(
++                "UPDATE sim_positions SET stop_price = NULL WHERE id = ?",
++                (position["id"],),
++            )
++        assessment = self.engine.risk_manager.evaluate(
++            entry=100.0, stop=99.0, side="LONG"
++        )
++        self.assertEqual(assessment["status"], "BLOQUEADO")
++        self.assertEqual(assessment["reason"], "LIMITE_DIARIO_ATINGIDO")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+--- a/tests/test_simulation_stops.py
++++ b/tests/test_simulation_stops.py
+@@ -1,5 +1,6 @@
+ import tempfile
+ import unittest
++from unittest.mock import patch
+ from pathlib import Path
+ 
+ from simulation.engine import SimulationEngine, SimulationError
+@@ -144,11 +145,30 @@
+         position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
++        # Simula uma posicao legada sem stop; pode receber protecao inicial.
++        with self.engine._connect() as db:
++            db.execute(
++                "UPDATE sim_positions SET stop_price = NULL WHERE id = ?",
++                (position["id"],),
++            )
+         updated_position = self.engine.set_position_stop(
+             position["id"], 95
+         )
+-
+         self.assertAlmostEqual(updated_position["stop_price"], 95)
++
++    def test_long_stop_cannot_be_widened(self):
++        position = self.authorized_open(
++            self.engine, "BTCUSDT", "LONG", 1, 100, stop_price=95
++        )
++        with self.assertRaises(SimulationError):
++            self.engine.set_position_stop(position["id"], 90)
++
++    def test_long_stop_can_only_be_tightened(self):
++        position = self.authorized_open(
++            self.engine, "BTCUSDT", "LONG", 1, 100, stop_price=95
++        )
++        updated = self.engine.set_position_stop(position["id"], 97)
++        self.assertEqual(updated["stop_price"], 97)
+ 
+     def test_missing_market_price_is_reported(self):
+         self.authorized_open(self.engine, 
+@@ -167,6 +187,31 @@
+ 
+         self.assertEqual(result["execution"], "DISABLED")
+ 
++    def test_monitor_continues_after_one_close_fails(self):
++        first = self.authorized_open(
++            self.engine, "BTCUSDT", "LONG", 0.1, 100, stop_price=95
++        )
++        second = self.authorized_open(
++            self.engine, "ETHUSDT", "LONG", 0.1, 100, stop_price=95
++        )
++        original_close = self.engine.close_position
++
++        def fail_first(position_id, market_price):
++            if position_id == first["id"]:
++                raise RuntimeError("simulated close failure")
++            return original_close(position_id, market_price)
++
++        with patch.object(self.engine, "close_position", side_effect=fail_first):
++            result = self.engine.monitor_stops(
++                {"BTCUSDT": 94, "ETHUSDT": 94}
++            )
++
++        self.assertEqual(result["closed_count"], 1)
++        self.assertEqual(result["errors"][0]["position_id"], first["id"])
++        self.assertEqual(
++            self.engine.get_position(second["id"])["status"], "CLOSED"
++        )
++
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
+--- a/tests/test_orchestrator_risk.py
++++ b/tests/test_orchestrator_risk.py
+@@ -20,6 +20,9 @@
+ 
+     def get_daily_realized_pnl(self):
+         return self.daily_pnl
++
++    def get_open_risk_estimate(self):
++        return 0.0
+ 
+ 
+ class TestOrchestratorRisk(unittest.TestCase):

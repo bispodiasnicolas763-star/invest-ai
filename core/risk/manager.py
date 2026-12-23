@@ -3,7 +3,52 @@ from config.settings import (
     MAX_DAILY_LOSS_PERCENT,
     MAX_EXPOSURE_PERCENT,
 )
+from dataclasses import dataclass, replace
 from math import isfinite
+import hashlib
+import hmac
+import json
+import secrets
+import time
+
+
+AUTHORIZATION_TTL_SECONDS = 60.0
+AUTHORIZATION_MAX_TTL_SECONDS = 600.0
+
+
+class RiskBlockedError(Exception):
+    """O RiskManager recusou emitir uma autorizacao de abertura."""
+
+
+@dataclass(frozen=True)
+class RiskAuthorization:
+    """Autorizacao de ABERTURA emitida pelo RiskManager.
+
+    Protecoes combinadas (nenhuma isolada e infalsificavel em-processo):
+    HMAC-SHA256 com chave secreta por instancia, correspondencia exata
+    com a operacao (conta, ativo, lado, quantidade, preco, stop e
+    parametros de risco/custos), nonce de uso unico persistido em
+    SQLite, validade temporal e revalidacao do risco no momento da
+    abertura. Ver RELATORIO_RISK_GATE.md (limitacoes conhecidas).
+    """
+
+    version: int
+    nonce: str
+    account_name: str
+    asset: str
+    side: str
+    quantity_approved: float
+    entry_ref: float
+    stop: float
+    trade_risk_pct: float
+    daily_loss_pct: float
+    max_exposure_pct: float
+    fee_rate: float
+    slippage_rate: float
+    capital: float
+    issued_at: float
+    expires_at: float
+    signature: str
 
 
 class RiskManager:
@@ -61,6 +106,7 @@ class RiskManager:
                 "fee_rate",
                 "slippage_rate",
                 "max_exposure_pct",
+                "get_open_risk_estimate",
             )
             if any(not hasattr(simulation_engine, name) for name in required):
                 raise ValueError("SimulationEngine incompativel.")
@@ -95,6 +141,12 @@ class RiskManager:
         self.daily_loss_pct = daily_loss_pct
         self.max_exposure_pct = max_exposure_pct
         self.simulation_engine = simulation_engine
+
+        # Chave de assinatura das autorizacoes: secreta por instancia,
+        # nunca exposta por API publica. Em conjunto com nonce de uso
+        # unico e revalidacao no motor, eleva o custo de contornar o
+        # gate por chamada direta (ver limitacoes no relatorio).
+        self._authorization_key = secrets.token_bytes(32)
 
     @staticmethod
     def _blocked(reason, **details):
@@ -169,7 +221,9 @@ class RiskManager:
                 "limite_diario": round(daily_limit, 4),
                 "perda_acumulada": round(daily_loss, 4),
                 "perda_diaria_restante": round(remaining_daily, 4),
-                "quantidade_calculada": round(quantity, 8),
+                # Mantem precisao interna completa; arredondamento aqui
+                # causava recusas espurias em autorizacoes de maximo.
+                "quantidade_calculada": quantity,
                 "exposicao": round(notional, 4),
                 "perda_potencial": round(potential_loss, 4),
                 "execution": "DISABLED",
@@ -189,14 +243,25 @@ class RiskManager:
         )
         accumulated_loss = max(0.0, -daily_net_pnl)
 
+        # Reserva o risco potencial das posicoes abertas dentro do limite
+        # diario. Posicoes legadas sem stop tornam o risco indeterminado:
+        # nesse caso o gate bloqueia novas aberturas (fail-closed).
+        open_risk = self._number(
+            engine.get_open_risk_estimate(),
+            "Risco agregado em aberto",
+        )
+        if open_risk < 0:
+            raise ValueError("Risco agregado em aberto invalido.")
+
         daily_limit = self.capital * self.daily_loss_pct / 100
-        remaining_daily = daily_limit - accumulated_loss
+        remaining_daily = daily_limit - accumulated_loss - open_risk
 
         if remaining_daily <= 1e-12:
             return self._blocked(
                 "LIMITE_DIARIO_ATINGIDO",
                 limite_diario=round(daily_limit, 4),
                 perda_acumulada=round(accumulated_loss, 4),
+                risco_aberto=round(open_risk, 4),
                 pnl_realizado_diario=round(daily_net_pnl, 4),
             )
 
@@ -301,3 +366,144 @@ class RiskManager:
             "perda_potencial": round(potential_loss, 4),
             "execution": "DISABLED",
         }
+
+    def _authorization_payload(self, authorization):
+        """Campos assinados de uma autorizacao (exclui a assinatura)."""
+        return {
+            "version": authorization.version,
+            "nonce": authorization.nonce,
+            "account_name": authorization.account_name,
+            "asset": authorization.asset,
+            "side": authorization.side,
+            "quantity_approved": authorization.quantity_approved,
+            "entry_ref": authorization.entry_ref,
+            "stop": authorization.stop,
+            "trade_risk_pct": authorization.trade_risk_pct,
+            "daily_loss_pct": authorization.daily_loss_pct,
+            "max_exposure_pct": authorization.max_exposure_pct,
+            "fee_rate": authorization.fee_rate,
+            "slippage_rate": authorization.slippage_rate,
+            "capital": authorization.capital,
+            "issued_at": authorization.issued_at,
+            "expires_at": authorization.expires_at,
+        }
+
+    def _sign_authorization(self, payload):
+        message = json.dumps(
+            payload, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        return hmac.new(
+            self._authorization_key, message, hashlib.sha256
+        ).hexdigest()
+
+    def issue_authorization(
+        self,
+        asset,
+        side,
+        entry,
+        stop,
+        quantity=None,
+        ttl_seconds=AUTHORIZATION_TTL_SECONDS,
+    ):
+        """Emite uma autorizacao de uso unico para uma abertura exata.
+
+        Reavalia o risco com o estado ATUAL da conta antes de assinar.
+        Se a quantidade pretendida exceder o maximo aprovado, a
+        autorizacao e emitida com o maximo; o SimulationEngine recusa
+        qualquer quantidade acima do valor autorizado.
+        """
+        if self.simulation_engine is None:
+            raise ValueError(
+                "Autorizacao exige integracao com o SimulationEngine."
+            )
+
+        asset = str(asset).strip().upper()
+        if not asset:
+            raise ValueError("Ativo obrigatorio.")
+
+        ttl = self._number(ttl_seconds, "Validade da autorizacao")
+        if not 0 <= ttl <= AUTHORIZATION_MAX_TTL_SECONDS:
+            raise ValueError("Validade da autorizacao invalida.")
+
+        if quantity is not None:
+            quantity = self._number(quantity, "Quantidade pretendida")
+            if quantity <= 0:
+                raise ValueError(
+                    "Quantidade pretendida deve ser positiva."
+                )
+
+        assessment = self.evaluate(entry=entry, stop=stop, side=side)
+
+        if assessment.get("status") != "APROVADO_PARA_SIMULACAO":
+            raise RiskBlockedError(
+                assessment.get("reason", "RISCO_BLOQUEADO")
+            )
+
+        max_quantity = self._number(
+            assessment["quantidade_calculada"],
+            "Quantidade aprovada",
+        )
+
+        approved = (
+            max_quantity
+            if quantity is None
+            else min(quantity, max_quantity)
+        )
+
+        if not isfinite(approved) or approved <= 0:
+            raise RiskBlockedError("QUANTIDADE_INSUFICIENTE")
+
+        now = time.time()
+        account_name = str(
+            getattr(self.simulation_engine, "account_name", "")
+        )
+
+        unsigned = RiskAuthorization(
+            version=1,
+            nonce=secrets.token_hex(16),
+            account_name=account_name,
+            asset=asset,
+            side=str(side).strip().upper(),
+            quantity_approved=approved,
+            entry_ref=self._number(entry, "Entrada"),
+            stop=self._number(stop, "Stop"),
+            trade_risk_pct=self.trade_risk_pct,
+            daily_loss_pct=self.daily_loss_pct,
+            max_exposure_pct=self.max_exposure_pct,
+            fee_rate=self._number(
+                self.simulation_engine.fee_rate, "Taxa"
+            ),
+            slippage_rate=self._number(
+                self.simulation_engine.slippage_rate, "Slippage"
+            ),
+            capital=self.capital,
+            issued_at=now,
+            expires_at=now + ttl,
+            signature="",
+        )
+
+        signature = self._sign_authorization(
+            self._authorization_payload(unsigned)
+        )
+
+        return replace(unsigned, signature=signature)
+
+    def verify_authorization(self, authorization):
+        """Verifica tipo, versao, integridade (HMAC) e validade temporal."""
+        if not isinstance(authorization, RiskAuthorization):
+            raise RiskBlockedError("AUTORIZACAO_INVALIDA")
+
+        if authorization.version != 1:
+            raise RiskBlockedError("VERSAO_INVALIDA")
+
+        expected = self._sign_authorization(
+            self._authorization_payload(authorization)
+        )
+
+        if not hmac.compare_digest(
+            expected, str(authorization.signature or "")
+        ):
+            raise RiskBlockedError("ASSINATURA_INVALIDA")
+
+        if time.time() >= authorization.expires_at:
+            raise RiskBlockedError("AUTORIZACAO_EXPIRADA")
