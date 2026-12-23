@@ -1,0 +1,1354 @@
+diff --git a/core/orchestrator/engine.py b/core/orchestrator/engine.py
+index d23453d..9c7510c 100644
+--- a/core/orchestrator/engine.py
++++ b/core/orchestrator/engine.py
+@@ -52,12 +52,22 @@ class CentralOrchestrator:
+         self.risk_manager = None
+ 
+         if simulation_engine is not None:
+-            account = simulation_engine.get_account()
+-            self.risk_manager = RiskManager(
+-                capital=account["initial_balance"],
+-                simulation_engine=simulation_engine,
++            # Reutiliza o RiskManager dono do motor (mesma chave de
++            # autorizacao); motores de teste sem risk_manager mantem o
++            # comportamento anterior de criacao independente.
++            existing_risk_manager = getattr(
++                simulation_engine, "risk_manager", None
+             )
+ 
++            if existing_risk_manager is not None:
++                self.risk_manager = existing_risk_manager
++            else:
++                account = simulation_engine.get_account()
++                self.risk_manager = RiskManager(
++                    capital=account["initial_balance"],
++                    simulation_engine=simulation_engine,
++                )
++
+         self.interval_ms = {
+             "1m": 60_000,
+             "3m": 180_000,
+@@ -310,12 +320,24 @@ class CentralOrchestrator:
+                             f"Ja existe uma posicao aberta para {normalized_asset}."
+                         )
+                     else:
++                        authorization = (
++                            self.risk_manager.issue_authorization(
++                                asset=normalized_asset,
++                                side=side,
++                                entry=market["preco"],
++                                stop=stop_price,
++                                quantity=risk_assessment[
++                                    "quantidade_calculada"
++                                ],
++                            )
++                        )
+                         simulation_result = self.simulation_engine.open_position(
+                             asset=normalized_asset,
+                             side=side,
+-                            quantity=risk_assessment["quantidade_calculada"],
++                            quantity=authorization.quantity_approved,
+                             market_price=market["preco"],
+                             stop_price=stop_price,
++                            authorization=authorization,
+                         )
+                         simulation_opened = True
+                         simulation_status = "POSICAO_SIMULADA_ABERTA"
+diff --git a/core/risk/manager.py b/core/risk/manager.py
+index a1b8861..67f111e 100644
+--- a/core/risk/manager.py
++++ b/core/risk/manager.py
+@@ -3,7 +3,52 @@ from config.settings import (
+     MAX_DAILY_LOSS_PERCENT,
+     MAX_EXPOSURE_PERCENT,
+ )
++from dataclasses import dataclass, replace
+ from math import isfinite
++import hashlib
++import hmac
++import json
++import secrets
++import time
++
++
++AUTHORIZATION_TTL_SECONDS = 60.0
++AUTHORIZATION_MAX_TTL_SECONDS = 600.0
++
++
++class RiskBlockedError(Exception):
++    """O RiskManager recusou emitir uma autorizacao de abertura."""
++
++
++@dataclass(frozen=True)
++class RiskAuthorization:
++    """Autorizacao de ABERTURA emitida pelo RiskManager.
++
++    Protecoes combinadas (nenhuma isolada e infalsificavel em-processo):
++    HMAC-SHA256 com chave secreta por instancia, correspondencia exata
++    com a operacao (conta, ativo, lado, quantidade, preco, stop e
++    parametros de risco/custos), nonce de uso unico persistido em
++    SQLite, validade temporal e revalidacao do risco no momento da
++    abertura. Ver RELATORIO_RISK_GATE.md (limitacoes conhecidas).
++    """
++
++    version: int
++    nonce: str
++    account_name: str
++    asset: str
++    side: str
++    quantity_approved: float
++    entry_ref: float
++    stop: float
++    trade_risk_pct: float
++    daily_loss_pct: float
++    max_exposure_pct: float
++    fee_rate: float
++    slippage_rate: float
++    capital: float
++    issued_at: float
++    expires_at: float
++    signature: str
+ 
+ 
+ class RiskManager:
+@@ -96,6 +141,12 @@ class RiskManager:
+         self.max_exposure_pct = max_exposure_pct
+         self.simulation_engine = simulation_engine
+ 
++        # Chave de assinatura das autorizacoes: secreta por instancia,
++        # nunca exposta por API publica. Em conjunto com nonce de uso
++        # unico e revalidacao no motor, eleva o custo de contornar o
++        # gate por chamada direta (ver limitacoes no relatorio).
++        self._authorization_key = secrets.token_bytes(32)
++
+     @staticmethod
+     def _blocked(reason, **details):
+         result = {
+@@ -301,3 +352,144 @@ class RiskManager:
+             "perda_potencial": round(potential_loss, 4),
+             "execution": "DISABLED",
+         }
++
++    def _authorization_payload(self, authorization):
++        """Campos assinados de uma autorizacao (exclui a assinatura)."""
++        return {
++            "version": authorization.version,
++            "nonce": authorization.nonce,
++            "account_name": authorization.account_name,
++            "asset": authorization.asset,
++            "side": authorization.side,
++            "quantity_approved": authorization.quantity_approved,
++            "entry_ref": authorization.entry_ref,
++            "stop": authorization.stop,
++            "trade_risk_pct": authorization.trade_risk_pct,
++            "daily_loss_pct": authorization.daily_loss_pct,
++            "max_exposure_pct": authorization.max_exposure_pct,
++            "fee_rate": authorization.fee_rate,
++            "slippage_rate": authorization.slippage_rate,
++            "capital": authorization.capital,
++            "issued_at": authorization.issued_at,
++            "expires_at": authorization.expires_at,
++        }
++
++    def _sign_authorization(self, payload):
++        message = json.dumps(
++            payload, sort_keys=True, separators=(",", ":")
++        ).encode("utf-8")
++        return hmac.new(
++            self._authorization_key, message, hashlib.sha256
++        ).hexdigest()
++
++    def issue_authorization(
++        self,
++        asset,
++        side,
++        entry,
++        stop,
++        quantity=None,
++        ttl_seconds=AUTHORIZATION_TTL_SECONDS,
++    ):
++        """Emite uma autorizacao de uso unico para uma abertura exata.
++
++        Reavalia o risco com o estado ATUAL da conta antes de assinar.
++        Se a quantidade pretendida exceder o maximo aprovado, a
++        autorizacao e emitida com o maximo; o SimulationEngine recusa
++        qualquer quantidade acima do valor autorizado.
++        """
++        if self.simulation_engine is None:
++            raise ValueError(
++                "Autorizacao exige integracao com o SimulationEngine."
++            )
++
++        asset = str(asset).strip().upper()
++        if not asset:
++            raise ValueError("Ativo obrigatorio.")
++
++        ttl = self._number(ttl_seconds, "Validade da autorizacao")
++        if not 0 <= ttl <= AUTHORIZATION_MAX_TTL_SECONDS:
++            raise ValueError("Validade da autorizacao invalida.")
++
++        if quantity is not None:
++            quantity = self._number(quantity, "Quantidade pretendida")
++            if quantity <= 0:
++                raise ValueError(
++                    "Quantidade pretendida deve ser positiva."
++                )
++
++        assessment = self.evaluate(entry=entry, stop=stop, side=side)
++
++        if assessment.get("status") != "APROVADO_PARA_SIMULACAO":
++            raise RiskBlockedError(
++                assessment.get("reason", "RISCO_BLOQUEADO")
++            )
++
++        max_quantity = self._number(
++            assessment["quantidade_calculada"],
++            "Quantidade aprovada",
++        )
++
++        approved = (
++            max_quantity
++            if quantity is None
++            else min(quantity, max_quantity)
++        )
++
++        if not isfinite(approved) or approved <= 0:
++            raise RiskBlockedError("QUANTIDADE_INSUFICIENTE")
++
++        now = time.time()
++        account_name = str(
++            getattr(self.simulation_engine, "account_name", "")
++        )
++
++        unsigned = RiskAuthorization(
++            version=1,
++            nonce=secrets.token_hex(16),
++            account_name=account_name,
++            asset=asset,
++            side=str(side).strip().upper(),
++            quantity_approved=approved,
++            entry_ref=self._number(entry, "Entrada"),
++            stop=self._number(stop, "Stop"),
++            trade_risk_pct=self.trade_risk_pct,
++            daily_loss_pct=self.daily_loss_pct,
++            max_exposure_pct=self.max_exposure_pct,
++            fee_rate=self._number(
++                self.simulation_engine.fee_rate, "Taxa"
++            ),
++            slippage_rate=self._number(
++                self.simulation_engine.slippage_rate, "Slippage"
++            ),
++            capital=self.capital,
++            issued_at=now,
++            expires_at=now + ttl,
++            signature="",
++        )
++
++        signature = self._sign_authorization(
++            self._authorization_payload(unsigned)
++        )
++
++        return replace(unsigned, signature=signature)
++
++    def verify_authorization(self, authorization):
++        """Verifica tipo, versao, integridade (HMAC) e validade temporal."""
++        if not isinstance(authorization, RiskAuthorization):
++            raise RiskBlockedError("AUTORIZACAO_INVALIDA")
++
++        if authorization.version != 1:
++            raise RiskBlockedError("VERSAO_INVALIDA")
++
++        expected = self._sign_authorization(
++            self._authorization_payload(authorization)
++        )
++
++        if not hmac.compare_digest(
++            expected, str(authorization.signature or "")
++        ):
++            raise RiskBlockedError("ASSINATURA_INVALIDA")
++
++        if time.time() >= authorization.expires_at:
++            raise RiskBlockedError("AUTORIZACAO_EXPIRADA")
+diff --git a/simulation/engine.py b/simulation/engine.py
+index 08fd2b0..a275e93 100644
+--- a/simulation/engine.py
++++ b/simulation/engine.py
+@@ -1,4 +1,9 @@
+ from config.settings import MAX_EXPOSURE_PERCENT
++from core.risk.manager import (
++    RiskAuthorization,
++    RiskBlockedError,
++    RiskManager,
++)
+ import sqlite3
+ from contextlib import contextmanager
+ from datetime import datetime, timezone
+@@ -10,6 +15,18 @@ class SimulationError(Exception):
+     pass
+ 
+ 
++class RiskAuthorizationError(SimulationError):
++    """Risk Gate recusou a abertura na fronteira do SimulationEngine."""
++
++
++# Tolerancia entre o preco usado na emissao da autorizacao e o preco
++# informado na abertura (o mercado pode se mover entre os dois instantes).
++AUTHORIZATION_PRICE_TOLERANCE = 0.01
++
++# Tolerancia numerica para comparacao de quantidades aprovadas.
++QUANTITY_EPSILON = 1e-9
++
++
+ class SimulationEngine:
+ 
+     def __init__(
+@@ -52,6 +69,18 @@ class SimulationEngine:
+         self._initialize()
+         self.account_id = self._get_or_create_account()
+ 
++        # RISK GATE: toda abertura exige autorizacao validada por este
++        # RiskManager (mesma instancia, mesma chave de assinatura).
++        self._risk_manager = RiskManager(
++            capital=self.initial_balance,
++            simulation_engine=self,
++        )
++
++    @property
++    def risk_manager(self):
++        """RiskManager dono do gate de abertura desta conta."""
++        return self._risk_manager
++
+     @staticmethod
+     def _number(value, name):
+         if isinstance(value, bool):
+@@ -172,6 +201,19 @@ class SimulationEngine:
+                 ON sim_equity_snapshots(account_id, created_at, id)
+             """)
+ 
++            # Uso unico de autorizacoes (Risk Gate). Tabela sidecar nova,
++            # criada pelo mesmo mecanismo idempotente existente; nenhum
++            # dado ou tabela anterior e alterado (sem migracao).
++            db.execute("""
++                CREATE TABLE IF NOT EXISTS sim_authorization_usage (
++                    nonce TEXT PRIMARY KEY,
++                    account_id INTEGER NOT NULL,
++                    used_at TEXT NOT NULL,
++                    FOREIGN KEY(account_id)
++                        REFERENCES sim_accounts(id)
++                )
++            """)
++
+     def _get_or_create_account(self):
+         with self._connect() as db:
+             row = db.execute(
+@@ -205,8 +247,140 @@ class SimulationEngine:
+     def _now():
+         return datetime.now(timezone.utc).isoformat()
+ 
++    def _authorize_open(
++        self,
++        asset,
++        side,
++        quantity,
++        market_price,
++        stop_price,
++        authorization,
++    ):
++        """RISK GATE do SimulationEngine (fail-closed).
++
++        Barreira na fronteira de abertura: exige RiskManager ativo,
++        autorizacao assinada (HMAC), correspondencia exata com a
++        operacao, nonce nao utilizado e REVALIDACAO do risco com o
++        estado atual da conta (saldo, exposicao e PnL diario).
++        """
++        risk_manager = self._risk_manager
++
++        if risk_manager is None:
++            raise RiskAuthorizationError(
++                "RiskManager nao configurado: abertura bloqueada."
++            )
++
++        if authorization is None:
++            raise RiskAuthorizationError(
++                "Autorizacao do RiskManager obrigatoria."
++            )
++
++        if not isinstance(authorization, RiskAuthorization):
++            raise RiskAuthorizationError(
++                "Autorizacao invalida: tipo nao reconhecido."
++            )
++
++        if authorization.account_name != self.account_name:
++            raise RiskAuthorizationError(
++                "Autorizacao emitida para outra conta."
++            )
++
++        try:
++            risk_manager.verify_authorization(authorization)
++        except RiskBlockedError as error:
++            raise RiskAuthorizationError(
++                f"Autorizacao invalida: {error}"
++            ) from error
++
++        if authorization.asset != asset:
++            raise RiskAuthorizationError(
++                "Autorizacao nao corresponde ao ativo."
++            )
++
++        if authorization.side != side:
++            raise RiskAuthorizationError(
++                "Autorizacao nao corresponde ao lado."
++            )
++
++        if stop_price is None:
++            raise RiskAuthorizationError(
++                "Stop valido e obrigatorio para abrir posicao."
++            )
++
++        if authorization.stop != stop_price:
++            raise RiskAuthorizationError(
++                "Autorizacao nao corresponde ao stop."
++            )
++
++        if (
++            abs(market_price - authorization.entry_ref)
++            > authorization.entry_ref * AUTHORIZATION_PRICE_TOLERANCE
++        ):
++            raise RiskAuthorizationError(
++                "Preco fora da tolerancia autorizada."
++            )
++
++        if quantity > authorization.quantity_approved + QUANTITY_EPSILON:
++            raise RiskAuthorizationError(
++                "Quantidade excede a quantidade aprovada."
++            )
++
++        if (
++            authorization.fee_rate != self.fee_rate
++            or authorization.slippage_rate != self.slippage_rate
++            or authorization.trade_risk_pct != risk_manager.trade_risk_pct
++            or authorization.daily_loss_pct != risk_manager.daily_loss_pct
++            or authorization.max_exposure_pct
++            != risk_manager.max_exposure_pct
++            or authorization.capital != risk_manager.capital
++        ):
++            raise RiskAuthorizationError(
++                "Parametros de risco/custos mudaram desde a emissao."
++            )
++
++        with self._connect() as db:
++            already_used = db.execute(
++                "SELECT 1 FROM sim_authorization_usage "
++                "WHERE nonce = ?",
++                (authorization.nonce,),
++            ).fetchone()
++
++        if already_used:
++            raise RiskAuthorizationError("Autorizacao ja utilizada.")
++
++        # Revalidacao com o estado ATUAL: saldo, exposicao e PnL diario.
++        try:
++            assessment = risk_manager.evaluate(
++                entry=market_price,
++                stop=stop_price,
++                side=side,
++            )
++        except ValueError as error:
++            raise RiskAuthorizationError(
++                f"Revalidacao de risco falhou: {error}"
++            ) from error
++
++        if assessment.get("status") != "APROVADO_PARA_SIMULACAO":
++            raise RiskAuthorizationError(
++                "Revalidacao de risco bloqueou a abertura: "
++                f"{assessment.get('reason')}"
++            )
++
++        if quantity > (
++            float(assessment["quantidade_calculada"]) + QUANTITY_EPSILON
++        ):
++            raise RiskAuthorizationError(
++                "Quantidade excede o limite aprovado na revalidacao."
++            )
++
+     def open_position(
+-        self, asset, side, quantity, market_price, stop_price=None
++        self,
++        asset,
++        side,
++        quantity,
++        market_price,
++        stop_price=None,
++        authorization=None,
+     ):
+         asset = str(asset).strip().upper()
+         side = str(side).strip().upper()
+@@ -246,9 +420,44 @@ class SimulationEngine:
+         notional = quantity * execution_price
+         fee = notional * self.fee_rate
+ 
++        # RISK GATE: fronteira obrigatoria. Nenhuma abertura atravessa
++        # sem autorizacao valida e revalidada contra o estado atual.
++        self._authorize_open(
++            asset=asset,
++            side=side,
++            quantity=quantity,
++            market_price=market_price,
++            stop_price=stop_price,
++            authorization=authorization,
++        )
++
+         with self._connect() as db:
+             db.execute("BEGIN IMMEDIATE")
+ 
++            # Uso unico confirmado dentro da mesma transacao: ou a
++            # posicao inteira e gravada, ou nada (inclusive o nonce).
++            used = db.execute(
++                "SELECT 1 FROM sim_authorization_usage "
++                "WHERE nonce = ?",
++                (authorization.nonce,),
++            ).fetchone()
++
++            if used:
++                raise SimulationError("Autorizacao ja utilizada.")
++
++            db.execute(
++                """
++                INSERT INTO sim_authorization_usage
++                (nonce, account_id, used_at)
++                VALUES (?, ?, ?)
++                """,
++                (
++                    authorization.nonce,
++                    self.account_id,
++                    self._now(),
++                ),
++            )
++
+             account = db.execute(
+                 "SELECT * FROM sim_accounts WHERE id = ?",
+                 (self.account_id,)
+diff --git a/tests/test_orchestrator_simulation.py b/tests/test_orchestrator_simulation.py
+index 277edaf..23774b1 100644
+--- a/tests/test_orchestrator_simulation.py
++++ b/tests/test_orchestrator_simulation.py
+@@ -46,6 +46,18 @@ class FakeRiskManager:
+         self.status = status
+         self.calls = []
+ 
++    def issue_authorization(
++        self, asset=None, side=None, entry=None, stop=None, quantity=None
++    ):
++        from types import SimpleNamespace
++
++        if self.status != "APROVADO_PARA_SIMULACAO":
++            from core.risk.manager import RiskBlockedError
++
++            raise RiskBlockedError("BLOQUEADO")
++
++        return SimpleNamespace(quantity_approved=quantity or 2.0)
++
+     def evaluate(self, entry, stop, side):
+         self.calls.append({
+             "entry": entry,
+diff --git a/tests/test_risk_simulation_integration.py b/tests/test_risk_simulation_integration.py
+index 94cfc24..bb3f854 100644
+--- a/tests/test_risk_simulation_integration.py
++++ b/tests/test_risk_simulation_integration.py
+@@ -26,6 +26,39 @@ class TestRiskSimulationIntegration(unittest.TestCase):
+     def tearDown(self):
+         self.temp.cleanup()
+ 
++    def authorized_open(
++        self,
++        engine,
++        asset,
++        side,
++        quantity,
++        market_price,
++        stop_price=None,
++        **kwargs,
++    ):
++        """Abre pelo fluxo autorizado (Risk Gate) exigido pelo motor."""
++        if stop_price is None:
++            factor = 0.99 if side == "LONG" else 1.01
++            stop_price = market_price * factor
++
++        authorization = engine.risk_manager.issue_authorization(
++            asset=asset,
++            side=side,
++            entry=market_price,
++            stop=stop_price,
++            quantity=quantity,
++        )
++
++        return engine.open_position(
++            asset,
++            side,
++            quantity,
++            market_price,
++            stop_price=stop_price,
++            authorization=authorization,
++            **kwargs,
++        )
++
+     def test_long_accounts_for_fees_and_slippage(self):
+         result = self.risk.evaluate(
+             entry=100,
+@@ -74,7 +107,7 @@ class TestRiskSimulationIntegration(unittest.TestCase):
+             self.risk.evaluate(100, 95)
+ 
+     def test_existing_exposure_is_deducted(self):
+-        self.engine.open_position(
++        self.authorized_open(self.engine, 
+             asset="EXISTING",
+             side="LONG",
+             quantity=1,
+@@ -93,7 +126,7 @@ class TestRiskSimulationIntegration(unittest.TestCase):
+         )
+ 
+     def test_daily_realized_loss_blocks_new_position(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             asset="LOSS",
+             side="LONG",
+             quantity=1,
+diff --git a/tests/test_simulation_engine.py b/tests/test_simulation_engine.py
+index 5da5da7..f5a08c2 100644
+--- a/tests/test_simulation_engine.py
++++ b/tests/test_simulation_engine.py
+@@ -23,6 +23,39 @@ class TestSimulationEngine(unittest.TestCase):
+     def tearDown(self):
+         self.temp_dir.cleanup()
+ 
++    def authorized_open(
++        self,
++        engine,
++        asset,
++        side,
++        quantity,
++        market_price,
++        stop_price=None,
++        **kwargs,
++    ):
++        """Abre pelo fluxo autorizado (Risk Gate) exigido pelo motor."""
++        if stop_price is None:
++            factor = 0.99 if side == "LONG" else 1.01
++            stop_price = market_price * factor
++
++        authorization = engine.risk_manager.issue_authorization(
++            asset=asset,
++            side=side,
++            entry=market_price,
++            stop=stop_price,
++            quantity=quantity,
++        )
++
++        return engine.open_position(
++            asset,
++            side,
++            quantity,
++            market_price,
++            stop_price=stop_price,
++            authorization=authorization,
++            **kwargs,
++        )
++
+     def test_account_initialization(self):
+         account = self.engine.get_account()
+ 
+@@ -33,7 +66,7 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertEqual(account["execution"], "DISABLED")
+ 
+     def test_open_long_position(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
+ 
+@@ -44,7 +77,7 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertAlmostEqual(position["entry_fee"], 0.10005)
+ 
+     def test_open_short_position(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "SHORT", 1, 100
+         )
+ 
+@@ -52,7 +85,7 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertAlmostEqual(position["entry_price"], 99.95)
+ 
+     def test_close_long_with_profit(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
+ 
+@@ -68,7 +101,7 @@ class TestSimulationEngine(unittest.TestCase):
+         )
+ 
+     def test_close_short_with_profit(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "SHORT", 1, 100
+         )
+ 
+@@ -84,7 +117,7 @@ class TestSimulationEngine(unittest.TestCase):
+         )
+ 
+     def test_close_long_with_loss(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
+ 
+@@ -106,18 +139,18 @@ class TestSimulationEngine(unittest.TestCase):
+             max_exposure_pct=50,
+         )
+ 
+-        limited_engine.open_position(
+-            "BTCUSDT", "LONG", 4, 100
++        self.authorized_open(limited_engine, 
++            "BTCUSDT", "LONG", 1, 100
+         )
+ 
+         with self.assertRaises(SimulationError):
+-            limited_engine.open_position(
++            self.authorized_open(limited_engine, 
+                 "ETHUSDT", "LONG", 2, 100
+             )
+ 
+     def test_insufficient_balance(self):
+         with self.assertRaises(SimulationError):
+-            self.engine.open_position(
++            self.authorized_open(self.engine, 
+                 "BTCUSDT", "LONG", 20, 100
+             )
+ 
+@@ -146,7 +179,7 @@ class TestSimulationEngine(unittest.TestCase):
+                     )
+ 
+     def test_cannot_close_position_twice(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
+ 
+@@ -156,7 +189,7 @@ class TestSimulationEngine(unittest.TestCase):
+             self.engine.close_position(position["id"], 120)
+ 
+     def test_persistence(self):
+-        self.engine.open_position(
++        self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
+ 
+@@ -180,7 +213,7 @@ class TestSimulationEngine(unittest.TestCase):
+ 
+ 
+     def test_mark_to_market_long(self):
+-        position = self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        position = self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         result = self.engine.get_account_valuation({"BTCUSDT": 110})
+         self.assertEqual(result["positions"][0]["position_id"], position["id"])
+         self.assertGreater(result["unrealized_gross_pnl"], 0)
+@@ -188,20 +221,20 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertAlmostEqual(result["equity"], result["equity_reconciliation"], places=8)
+ 
+     def test_mark_to_market_short(self):
+-        self.engine.open_position("BTCUSDT", "SHORT", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "SHORT", 1, 100)
+         result = self.engine.get_account_valuation({"BTCUSDT": 90})
+         self.assertGreater(result["unrealized_gross_pnl"], 0)
+         self.assertGreater(result["unrealized_net_pnl"], 0)
+         self.assertAlmostEqual(result["equity"], result["equity_reconciliation"], places=8)
+ 
+     def test_mark_to_market_loss(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         result = self.engine.get_account_valuation({"BTCUSDT": 90})
+         self.assertLess(result["unrealized_gross_pnl"], 0)
+         self.assertLess(result["unrealized_net_pnl"], 0)
+ 
+     def test_mark_to_market_missing_price(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         with self.assertRaises(SimulationError):
+             self.engine.get_account_valuation({})
+ 
+@@ -218,22 +251,22 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertEqual(result["closed_positions"], 0)
+ 
+     def test_mark_to_market_after_realized_trade(self):
+-        position = self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        position = self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         closed = self.engine.close_position(position["id"], 110)
+         result = self.engine.get_account_valuation({})
+         self.assertAlmostEqual(result["realized_net_pnl"], closed["net_pnl"])
+         self.assertAlmostEqual(result["equity"], 1000.0 + closed["net_pnl"], places=7)
+ 
+     def test_mark_to_market_preserves_get_account(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         before = self.engine.get_account()
+         self.engine.get_account_valuation({"BTCUSDT": 120})
+         after = self.engine.get_account()
+         self.assertEqual(before, after)
+ 
+     def test_mark_to_market_multiple_positions(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
+-        self.engine.open_position("ETHUSDT", "SHORT", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "ETHUSDT", "SHORT", 0.5, 100)
+         result = self.engine.get_account_valuation({
+             "btcusdt": 110,
+             "ETHUSDT": 90,
+@@ -263,7 +296,7 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertEqual(snapshot["drawdown_pct"], 0.0)
+ 
+     def test_drawdown_after_equity_loss(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         self.engine.record_equity_snapshot({"BTCUSDT": 120})
+         self.engine.record_equity_snapshot({"BTCUSDT": 90})
+ 
+@@ -273,7 +306,7 @@ class TestSimulationEngine(unittest.TestCase):
+         self.assertGreater(result["drawdown_pct"], 0)
+ 
+     def test_drawdown_resets_at_new_peak(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+         self.engine.record_equity_snapshot({"BTCUSDT": 120})
+         self.engine.record_equity_snapshot({"BTCUSDT": 90})
+         self.engine.record_equity_snapshot({"BTCUSDT": 130})
+@@ -323,7 +356,7 @@ class TestSimulationEngine(unittest.TestCase):
+                     self.engine.get_equity_history(limit=limit)
+ 
+     def test_snapshot_missing_market_price_does_not_record(self):
+-        self.engine.open_position("BTCUSDT", "LONG", 1, 100)
++        self.authorized_open(self.engine, "BTCUSDT", "LONG", 1, 100)
+ 
+         with self.assertRaises(SimulationError):
+             self.engine.record_equity_snapshot({})
+diff --git a/tests/test_simulation_stops.py b/tests/test_simulation_stops.py
+index da59765..fcda61e 100644
+--- a/tests/test_simulation_stops.py
++++ b/tests/test_simulation_stops.py
+@@ -22,8 +22,41 @@ class TestSimulationStops(unittest.TestCase):
+     def tearDown(self):
+         self.temp_dir.cleanup()
+ 
++    def authorized_open(
++        self,
++        engine,
++        asset,
++        side,
++        quantity,
++        market_price,
++        stop_price=None,
++        **kwargs,
++    ):
++        """Abre pelo fluxo autorizado (Risk Gate) exigido pelo motor."""
++        if stop_price is None:
++            factor = 0.99 if side == "LONG" else 1.01
++            stop_price = market_price * factor
++
++        authorization = engine.risk_manager.issue_authorization(
++            asset=asset,
++            side=side,
++            entry=market_price,
++            stop=stop_price,
++            quantity=quantity,
++        )
++
++        return engine.open_position(
++            asset,
++            side,
++            quantity,
++            market_price,
++            stop_price=stop_price,
++            authorization=authorization,
++            **kwargs,
++        )
++
+     def test_long_stop_triggers(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100, stop_price=95
+         )
+         result = self.engine.monitor_stops({"BTCUSDT": 94})
+@@ -35,7 +68,7 @@ class TestSimulationStops(unittest.TestCase):
+         )
+ 
+     def test_short_stop_triggers(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "SHORT", 1, 100, stop_price=105
+         )
+         result = self.engine.monitor_stops({"BTCUSDT": 106})
+@@ -47,7 +80,7 @@ class TestSimulationStops(unittest.TestCase):
+         )
+ 
+     def test_stop_not_triggered(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100, stop_price=95
+         )
+         result = self.engine.monitor_stops({"BTCUSDT": 96})
+@@ -59,7 +92,7 @@ class TestSimulationStops(unittest.TestCase):
+         )
+ 
+     def test_stop_persists_after_restart(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 1, stop_price=0.9
+         )
+ 
+@@ -88,9 +121,16 @@ class TestSimulationStops(unittest.TestCase):
+             )
+ 
+     def test_positions_without_stop_are_reported(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
++        # Posicao legada sem stop: fixture de dados (nao usa o gate).
++        with self.engine._connect() as db:
++            db.execute(
++                "UPDATE sim_positions SET stop_price = NULL "
++                "WHERE id = ?",
++                (position["id"],),
++            )
+         result = self.engine.monitor_stops({"BTCUSDT": 80})
+ 
+         self.assertIn(position["id"], result["unprotected"])
+@@ -101,7 +141,7 @@ class TestSimulationStops(unittest.TestCase):
+         )
+ 
+     def test_existing_position_can_receive_stop(self):
+-        position = self.engine.open_position(
++        position = self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100
+         )
+         updated_position = self.engine.set_position_stop(
+@@ -111,7 +151,7 @@ class TestSimulationStops(unittest.TestCase):
+         self.assertAlmostEqual(updated_position["stop_price"], 95)
+ 
+     def test_missing_market_price_is_reported(self):
+-        self.engine.open_position(
++        self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100, stop_price=95
+         )
+         result = self.engine.monitor_stops({})
+@@ -120,7 +160,7 @@ class TestSimulationStops(unittest.TestCase):
+         self.assertEqual(result["closed_count"], 0)
+ 
+     def test_execution_remains_disabled(self):
+-        self.engine.open_position(
++        self.authorized_open(self.engine, 
+             "BTCUSDT", "LONG", 1, 100, stop_price=95
+         )
+         result = self.engine.monitor_stops({"BTCUSDT": 94})
+diff --git a/tests/test_risk_gate.py b/tests/test_risk_gate.py
+new file mode 100644
+index 0000000..dd8f482
+--- /dev/null
++++ b/tests/test_risk_gate.py
+@@ -0,0 +1,396 @@
++import dataclasses
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++from core.orchestrator import CentralOrchestrator
++from core.risk.manager import RiskAuthorization, RiskBlockedError
++from simulation.engine import (
++    RiskAuthorizationError,
++    SimulationEngine,
++    SimulationError,
++)
++
++
++class RiskGateTestCase(unittest.TestCase):
++    """Cenarios obrigatorios do RISK GATE na fronteira de abertura."""
++
++    def setUp(self):
++        self.temp = tempfile.TemporaryDirectory()
++        self.db_path = str(Path(self.temp.name) / "risk_gate.db")
++        self.engine = self.make_engine(
++            account_name="gate_test",
++            initial_balance=1000.0,
++        )
++
++    def tearDown(self):
++        self.temp.cleanup()
++
++    def make_engine(self, account_name, initial_balance, **kwargs):
++        params = dict(
++            database_path=self.db_path,
++            initial_balance=initial_balance,
++            account_name=account_name,
++            fee_rate=0.001,
++            slippage_rate=0.0005,
++            max_exposure_pct=100.0,
++        )
++        params.update(kwargs)
++        return SimulationEngine(**params)
++
++    def issue(self, engine=None, asset="BTCUSDT", side="LONG",
++              entry=100.0, stop=99.0, quantity=1.0, ttl_seconds=60.0):
++        engine = engine or self.engine
++        return engine.risk_manager.issue_authorization(
++            asset=asset,
++            side=side,
++            entry=entry,
++            stop=stop,
++            quantity=quantity,
++            ttl_seconds=ttl_seconds,
++        )
++
++    def open(self, engine=None, asset="BTCUSDT", side="LONG",
++             quantity=1.0, market_price=100.0, stop_price=99.0,
++             authorization=None):
++        engine = engine or self.engine
++        return engine.open_position(
++            asset,
++            side,
++            quantity,
++            market_price,
++            stop_price=stop_price,
++            authorization=authorization,
++        )
++
++    def counts(self, engine=None):
++        engine = engine or self.engine
++        with engine._connect() as db:
++            positions = db.execute(
++                "SELECT COUNT(*) FROM sim_positions"
++            ).fetchone()[0]
++            events = db.execute(
++                "SELECT COUNT(*) FROM sim_events"
++            ).fetchone()[0]
++            usage = db.execute(
++                "SELECT COUNT(*) FROM sim_authorization_usage"
++            ).fetchone()[0]
++        cash = engine.get_account()["cash_balance"]
++        return positions, events, usage, cash
++
++
++class TestRiskGate(RiskGateTestCase):
++
++    # --- requisito 1 e 2: sem aprovacao efetiva, sem abertura ---
++
++    def test_open_without_authorization_is_rejected(self):
++        before = self.counts()
++        with self.assertRaises(RiskAuthorizationError):
++            self.open(authorization=None)
++        self.assertEqual(self.counts(), before)
++
++    def test_open_without_risk_manager_fails_closed(self):
++        self.engine._risk_manager = None
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=None)
++        self.assertIn("RiskManager nao configurado", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_risk_authorization_error_is_simulation_error(self):
++        self.assertTrue(
++            issubclass(RiskAuthorizationError, SimulationError)
++        )
++
++    # --- requisito 3: nada de dicts fabricados ---
++
++    def test_plain_dict_authorization_is_rejected(self):
++        forged = {"approved": True, "quantity": 10.0}
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=forged)
++        self.assertIn("tipo nao reconhecido", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_tampered_authorization_is_rejected(self):
++        auth = self.issue()
++        forged = dataclasses.replace(auth, quantity_approved=999.0)
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(quantity=999.0, authorization=forged)
++        self.assertIn("ASSINATURA_INVALIDA", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    # --- requisito 4: correspondencia exata com a operacao ---
++
++    def test_quantity_above_authorized_is_rejected(self):
++        auth = self.issue(quantity=1.0)
++        before = self.counts()
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(quantity=2.0, authorization=auth)
++        self.assertIn(
++            "Quantidade excede a quantidade aprovada",
++            str(ctx.exception),
++        )
++        self.assertEqual(self.counts(), before)
++
++    def test_asset_mismatch_is_rejected(self):
++        auth = self.issue(asset="BTCUSDT")
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(asset="ETHUSDT", authorization=auth)
++        self.assertIn("nao corresponde ao ativo", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_side_mismatch_is_rejected(self):
++        auth = self.issue(side="LONG", stop=99.0)
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(
++                side="SHORT", stop_price=101.0, authorization=auth
++            )
++        self.assertIn("nao corresponde ao lado", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_price_outside_tolerance_is_rejected(self):
++        auth = self.issue(entry=100.0)
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(market_price=105.0, authorization=auth)
++        self.assertIn("Preco fora da tolerancia", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_price_inside_tolerance_is_accepted(self):
++        auth = self.issue(entry=100.0, quantity=1.0)
++        position = self.open(
++            market_price=100.5, authorization=auth
++        )
++        self.assertEqual(position["status"], "OPEN")
++        self.assertEqual(self.counts()[:3], (1, 1, 1))
++
++    def test_stop_mismatch_is_rejected(self):
++        auth = self.issue(stop=99.0)
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(stop_price=95.0, authorization=auth)
++        self.assertIn("nao corresponde ao stop", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_missing_stop_is_rejected(self):
++        auth = self.issue(stop=99.0)
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(stop_price=None, authorization=auth)
++        self.assertIn("Stop valido e obrigatorio", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_issuance_rejects_invalid_stop(self):
++        with self.assertRaises(ValueError):
++            self.issue(side="LONG", stop=101.0)
++
++    # --- requisito 6: sem reutilizacao / sem autorizacao velha ---
++
++    def test_authorization_cannot_be_reused(self):
++        auth = self.issue()
++        position = self.open(authorization=auth)
++        self.assertEqual(position["status"], "OPEN")
++
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=auth)
++        self.assertIn("ja utilizada", str(ctx.exception))
++        self.assertEqual(self.counts()[:3], (1, 1, 1))
++
++    def test_expired_authorization_is_rejected(self):
++        auth = self.issue(ttl_seconds=0.0)
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=auth)
++        self.assertIn("AUTORIZACAO_EXPIRADA", str(ctx.exception))
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    # --- requisito 10: isolamento entre contas ---
++
++    def test_authorization_from_other_account_is_rejected(self):
++        other = self.make_engine(
++            account_name="other_gate", initial_balance=1000.0
++        )
++        auth = self.issue()
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(engine=other, authorization=auth)
++        self.assertIn("outra conta", str(ctx.exception))
++        self.assertEqual(self.counts(other), (0, 0, 0, 1000.0))
++
++    # --- requisito 5: revalidacao no momento da abertura ---
++
++    def test_exposure_change_before_open_is_rejected(self):
++        stale = self.issue(quantity=1.0)
++        first = self.issue(quantity=1.0)
++
++        self.open(authorization=first)
++
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=stale)
++        self.assertIn("revalidacao", str(ctx.exception))
++        self.assertEqual(self.counts()[:3], (1, 1, 1))
++
++    def test_daily_loss_change_before_open_is_rejected(self):
++        stale = self.issue(quantity=1.0, stop=99.0)
++        first = self.issue(quantity=1.0, stop=99.0)
++
++        position = self.open(authorization=first, stop_price=99.0)
++        self.engine.close_position(position["id"], market_price=89.0)
++
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=stale, stop_price=99.0)
++        self.assertIn("LIMITE_DIARIO_ATINGIDO", str(ctx.exception))
++
++    # --- requisito 5: bloqueios do proprio risco ---
++
++    def test_daily_loss_blocks_issuance(self):
++        auth = self.issue(quantity=1.0, stop=99.0)
++        position = self.open(authorization=auth, stop_price=99.0)
++        self.engine.close_position(position["id"], market_price=89.0)
++
++        with self.assertRaises(RiskBlockedError) as ctx:
++            self.issue()
++        self.assertEqual(str(ctx.exception), "LIMITE_DIARIO_ATINGIDO")
++
++    def test_exposure_limit_blocks_issuance(self):
++        auth = self.issue(quantity=None)
++        self.open(
++            quantity=auth.quantity_approved, authorization=auth
++        )
++
++        with self.assertRaises(RiskBlockedError) as ctx:
++            self.issue()
++        self.assertEqual(
++            str(ctx.exception), "LIMITE_DE_EXPOSICAO_ATINGIDO"
++        )
++
++    # --- requisito 8: custos consistentes entre risco e execucao ---
++
++    def test_costs_are_consistent_between_risk_and_execution(self):
++        auth = self.issue(entry=100.0, stop=99.0, quantity=1.0)
++
++        self.assertEqual(auth.fee_rate, self.engine.fee_rate)
++        self.assertEqual(auth.slippage_rate, self.engine.slippage_rate)
++
++        assessment = self.engine.risk_manager.evaluate(
++            entry=100.0, stop=99.0, side="LONG"
++        )
++        expected_loss = (
++            100.0 * 1.0005 - 99.0 * 0.9995
++            + 100.0 * 1.0005 * 0.001
++            + 99.0 * 0.9995 * 0.001
++        )
++        self.assertAlmostEqual(
++            assessment["perda_por_unidade"], expected_loss, places=9
++        )
++
++        position = self.open(authorization=auth)
++        self.assertAlmostEqual(position["entry_price"], 100.0 * 1.0005)
++        self.assertAlmostEqual(
++            position["entry_fee"],
++            position["entry_notional"] * self.engine.fee_rate,
++        )
++
++    def test_stale_fee_configuration_is_rejected(self):
++        auth = self.issue()
++        self.engine.fee_rate = 0.002
++
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=auth)
++        self.assertIn(
++            "mudaram desde a emissao", str(ctx.exception)
++        )
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    def test_stale_risk_parameters_are_rejected(self):
++        auth = self.issue()
++        self.engine.risk_manager.trade_risk_pct = 1.0
++
++        with self.assertRaises(RiskAuthorizationError) as ctx:
++            self.open(authorization=auth)
++        self.assertIn(
++            "mudaram desde a emissao", str(ctx.exception)
++        )
++        self.assertEqual(self.counts(), (0, 0, 0, 1000.0))
++
++    # --- requisito 11: falha de validacao sem gravacao parcial ---
++
++    def test_failed_validation_leaves_no_partial_state(self):
++        auth = self.issue(quantity=1.0)
++        before = self.counts()
++
++        with self.assertRaises(RiskAuthorizationError):
++            self.open(quantity=2.0, authorization=auth)
++
++        self.assertEqual(self.counts(), before)
++
++        # a autorizacao nao foi consumida pela tentativa falha
++        position = self.open(quantity=1.0, authorization=auth)
++        self.assertEqual(position["status"], "OPEN")
++        positions, events, usage, cash = self.counts()
++        self.assertEqual((positions, events, usage), (1, 1, 1))
++        self.assertLess(cash, 1000.0)
++
++    # --- integração: orquestrador real + motor real ---
++
++    def test_orchestrator_opens_exclusively_through_gate(self):
++        orchestrator = CentralOrchestrator(
++            assets=["BTCUSDT"],
++            simulation_engine=self.engine,
++            auto_simulate=True,
++        )
++        orchestrator.register_decision = (
++            lambda asset, decision, analysis: 1
++        )
++        orchestrator.market_analyzer.analyze = lambda prices: {
++            "preco": 100.0,
++            "rsi": 50.0,
++            "volatilidade_percentual": 1.0,
++        }
++        orchestrator.strategy_lab.evaluate = lambda prices: {
++            "sinal": "POSSIVEL_ALTA",
++            "regime": "ALTA",
++        }
++
++        candles = [
++            {"open": 100.0, "high": 102.0, "low": 98.0, "close": 100.0}
++            for _ in range(20)
++        ]
++
++        with patch(
++            "core.orchestrator.engine.fetch_candles",
++            return_value=[{}],
++        ), patch(
++            "core.orchestrator.engine.save_candles",
++            return_value=1,
++        ), patch.object(
++            orchestrator,
++            "get_closed_prices",
++            return_value=([100.0] * 25, 123456, 1.0),
++        ), patch.object(
++            orchestrator,
++            "get_closed_candles",
++            return_value=(candles, 123456, 1.0),
++        ), patch(
++            "core.orchestrator.engine.AverageTrueRange.calculate",
++            return_value=2.0,
++        ):
++            result = orchestrator.analyze_asset("BTCUSDT")
++
++        self.assertEqual(
++            result["simulation_status"], "POSICAO_SIMULADA_ABERTA"
++        )
++        self.assertTrue(result["elegivel_para_simulacao"])
++        self.assertEqual(result["execution"], "DISABLED")
++
++        positions = self.engine.list_open_positions()
++        self.assertEqual(len(positions), 1)
++        self.assertEqual(positions[0]["side"], "LONG")
++
++        positions, events, usage, _ = self.counts()
++        self.assertEqual((positions, events, usage), (1, 1, 1))
++
++        # mesmo apos o fluxo legitimo, chamada direta segue bloqueada
++        with self.assertRaises(RiskAuthorizationError):
++            self.engine.open_position(
++                "BTCUSDT", "LONG", 1, 100, stop_price=95
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()

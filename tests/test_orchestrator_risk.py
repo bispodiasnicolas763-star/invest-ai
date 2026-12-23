@@ -21,6 +21,9 @@ class FakeSimulationEngine:
     def get_daily_realized_pnl(self):
         return self.daily_pnl
 
+    def get_open_risk_estimate(self):
+        return 0.0
+
 
 class TestOrchestratorRisk(unittest.TestCase):
 

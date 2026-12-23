@@ -46,6 +46,18 @@ class FakeRiskManager:
         self.status = status
         self.calls = []
 
+    def issue_authorization(
+        self, asset=None, side=None, entry=None, stop=None, quantity=None
+    ):
+        from types import SimpleNamespace
+
+        if self.status != "APROVADO_PARA_SIMULACAO":
+            from core.risk.manager import RiskBlockedError
+
+            raise RiskBlockedError("BLOQUEADO")
+
+        return SimpleNamespace(quantity_approved=quantity or 2.0)
+
     def evaluate(self, entry, stop, side):
         self.calls.append({
             "entry": entry,
