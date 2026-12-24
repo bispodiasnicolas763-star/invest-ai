@@ -1,0 +1,6 @@
+# INVEST AI BRAIN — dependencias
+# Padrao do projeto: SOMENTE biblioteca padrao do Python (stdlib).
+# Importacoes permitidas (guardrail AST): stdlib, investai_core,
+# investai_quant, investai_data. Proibidas: core, simulation, markets,
+# config, scripts, investai_risk (IA advisory-only).
+# LLM externo: NAO IMPLEMENTADO (declarado no REPORT.md).

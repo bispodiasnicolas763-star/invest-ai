@@ -1,0 +1,4 @@
+# INVEST AI DATA — dependencias
+# Padrao do projeto: SOMENTE biblioteca padrao do Python (stdlib).
+# HTTP via urllib, JSON via json, cache via sqlite3 — zero dependencias
+# externas em runtime. Ver README.md.

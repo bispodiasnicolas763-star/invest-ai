@@ -1,0 +1,3 @@
+# INVEST AI QUANT — dependencias
+# Padrao do projeto: SOMENTE biblioteca padrao do Python (stdlib).
+# Ver README.md.
