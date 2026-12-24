@@ -1,0 +1,160 @@
+/* Tokens de design do INVEST AI — COMMAND CENTER.
+   Toda cor, medida e duração usada na interface nasce aqui.
+   Os gráficos em Canvas leem estas mesmas variáveis (ver components/charts/base.js). */
+
+@font-face {
+  font-family: 'Archivo';
+  src: url('../fonts/archivo-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Superfícies: azul profundo, do fundo para a frente */
+  --bg: #060b14;
+  --surface: #0a121e;
+  --raised: #0f1b2b;
+  --hover: #14243a;
+  --field: #08101b;
+  --line: #1a2a3f;
+  --line-strong: #2b415d;
+
+  /* Texto */
+  --tx: #e8eff7;
+  --tx-2: #a9b9cc;
+  --tx-3: #8094ac;
+
+  /* Significado */
+  --accent: #2fc6c4;
+  --accent-ink: #04201f;
+  --accent-soft: rgba(47, 198, 196, 0.13);
+  --pos: #3fd484;
+  --pos-soft: rgba(63, 212, 132, 0.13);
+  --neg: #ff6262;
+  --neg-soft: rgba(255, 98, 98, 0.14);
+  --warn: #f0b545;
+  --warn-soft: rgba(240, 181, 69, 0.12);
+  --info: #7fb0ff;
+  --info-soft: rgba(127, 176, 255, 0.13);
+
+  /* Séries de gráfico (a primeira é sempre o assunto principal) */
+  --s1: #2fc6c4;
+  --s2: #f0b545;
+  --s3: #7fb0ff;
+  --s4: #e58ad0;
+  --s5: #a7d65a;
+  --grid: rgba(128, 160, 200, 0.1);
+
+  /* Tipografia: uma família, três larguras */
+  --font: 'Archivo', system-ui, -apple-system, 'Roboto', sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Roboto Mono', 'Droid Sans Mono', Menlo, Consolas, monospace;
+  --wide: 116%;
+  --narrow: 88%;
+
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.9063rem;
+  --fs-lg: 1.0625rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 1.75rem;
+  --fs-hero: clamp(2.35rem, 1.6rem + 3vw, 3.6rem);
+
+  /* Espaço */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 28px;
+  --sp-7: 40px;
+  --pad: 16px;
+
+  --r: 3px;
+  --r-pill: 99px;
+  --tap: 44px;
+
+  --nav-w: 228px;
+  --top-h: 52px;
+  --tabbar-h: 60px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t: 160ms;
+
+  --z-bar: 20;
+  --z-sheet: 40;
+  --z-dialog: 50;
+  --z-toast: 60;
+}
+
+:root[data-theme='grafite'] {
+  --bg: #0b0c0e;
+  --surface: #121417;
+  --raised: #1a1d21;
+  --hover: #23272d;
+  --field: #0d0f11;
+  --line: #272b31;
+  --line-strong: #3c424b;
+  --tx: #eef0f2;
+  --tx-2: #b2b8c0;
+  --tx-3: #8b929c;
+  --grid: rgba(160, 170, 185, 0.1);
+}
+
+:root[data-theme='claro'] {
+  color-scheme: light;
+  --bg: #e9eef4;
+  --surface: #ffffff;
+  --raised: #f2f6fa;
+  --hover: #e4ebf3;
+  --field: #f7f9fc;
+  --line: #d2dbe6;
+  --line-strong: #a9b8ca;
+  --tx: #0c1a2b;
+  --tx-2: #3f5268;
+  --tx-3: #52657b;
+  --accent: #0a6c6b;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(10, 127, 126, 0.1);
+  --pos: #12783f;
+  --pos-soft: rgba(18, 120, 63, 0.1);
+  --neg: #c22b2b;
+  --neg-soft: rgba(194, 43, 43, 0.09);
+  --warn: #7a4f00;
+  --warn-soft: rgba(160, 106, 0, 0.1);
+  --info: #2a62bd;
+  --info-soft: rgba(42, 98, 189, 0.1);
+  --s1: #0a7f7e;
+  --s2: #a86b00;
+  --s3: #2a62bd;
+  --s4: #a43a8b;
+  --s5: #55801a;
+  --grid: rgba(40, 70, 110, 0.12);
+}
+
+:root[data-density='compacta'] {
+  --pad: 12px;
+  --sp-4: 12px;
+  --sp-5: 16px;
+  --sp-6: 22px;
+}
+
+:root[data-text='grande'] {
+  font-size: 112.5%;
+}
+:root[data-text='maior'] {
+  font-size: 125%;
+}
+
+@media (min-width: 900px) {
+  :root {
+    --pad: 20px;
+    --tap: 36px;
+  }
+  :root[data-density='compacta'] {
+    --pad: 14px;
+    --tap: 32px;
+  }
+}

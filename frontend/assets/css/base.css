@@ -1,0 +1,205 @@
+/* Reset, tipografia e utilitários. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--top-h) + 16px);
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font: 400 var(--fs-md)/1.5 var(--font);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+ul,
+ol,
+figure,
+pre {
+  margin: 0;
+}
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+h1 {
+  font-size: clamp(1.45rem, 1.2rem + 1.1vw, 1.9rem);
+  font-weight: 640;
+  font-stretch: var(--wide);
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: var(--fs-md);
+  font-weight: 620;
+  font-stretch: 106%;
+  line-height: 1.3;
+}
+h3 {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
+}
+b,
+strong {
+  font-weight: 620;
+}
+small {
+  font-size: var(--fs-xs);
+}
+a {
+  color: inherit;
+}
+p a,
+li a,
+td a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  font-variant-numeric: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+svg {
+  display: block;
+}
+code,
+pre,
+kbd {
+  font-family: var(--mono);
+  font-size: 0.86em;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+::placeholder {
+  color: var(--tx-3);
+  opacity: 1;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+main:focus,
+main:focus-visible {
+  outline: none;
+}
+[hidden] {
+  display: none !important;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.ic {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mute {
+  color: var(--tx-3);
+}
+.sub {
+  color: var(--tx-2);
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
+.t-up {
+  color: var(--pos);
+}
+.t-down {
+  color: var(--neg);
+}
+.t-pos {
+  color: var(--pos);
+}
+.t-neg {
+  color: var(--neg);
+}
+.t-warn {
+  color: var(--warn);
+}
+.t-accent {
+  color: var(--accent);
+}
+.t-info {
+  color: var(--info);
+}
+.t-mute {
+  color: var(--tx-3);
+}
+.t-plain {
+  color: var(--tx);
+}
+
+.boot {
+  max-width: 46ch;
+  margin: 22vh auto;
+  padding: 0 20px;
+  color: var(--tx-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+:root[data-motion='reduzida'] *,
+:root[data-motion='reduzida'] *::before,
+:root[data-motion='reduzida'] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}

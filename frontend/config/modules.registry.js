@@ -1,0 +1,242 @@
+/**
+ * Registro de módulos.
+ *
+ * PAGES   → áreas navegáveis. Para acrescentar uma área, inclua um item aqui e crie o
+ *           arquivo em pages/. Menu, roteador, paleta de comandos e configurações
+ *           passam a reconhecê-la sem outra alteração.
+ * MODULES → componentes da plataforma. "code" descreve o que existe no repositório no
+ *           commit de referência; não afirma que o módulo esteja em execução.
+ */
+
+export const PAGE_GROUPS = Object.freeze([
+  { id: 'comando', label: 'Comando' },
+  { id: 'pesquisa', label: 'Pesquisa' },
+  { id: 'controle', label: 'Controle' },
+]);
+
+export const PAGES = Object.freeze([
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    short: 'Painel',
+    icon: 'dashboard',
+    group: 'comando',
+    tab: true,
+    required: true,
+    hint: 'Visão geral do sistema, patrimônio simulado e alertas',
+    load: () => import('../pages/dashboard.js'),
+  },
+  {
+    id: 'mercados',
+    label: 'Market Intelligence',
+    short: 'Mercados',
+    icon: 'market',
+    group: 'comando',
+    tab: true,
+    hint: 'Gráficos, indicadores e comparação de ativos',
+    load: () => import('../pages/market.js'),
+  },
+  {
+    id: 'ai-core',
+    label: 'AI Core',
+    short: 'IA',
+    icon: 'ai',
+    group: 'comando',
+    tab: true,
+    hint: 'Conversa, hipóteses, relatórios e decisões',
+    load: () => import('../pages/ai-core.js'),
+  },
+  {
+    id: 'estrategias',
+    label: 'Strategy Lab',
+    short: 'Estratégias',
+    icon: 'strategy',
+    group: 'pesquisa',
+    hint: 'Biblioteca, regras, parâmetros e versões',
+    load: () => import('../pages/strategy-lab.js'),
+  },
+  {
+    id: 'backtesting',
+    label: 'Backtesting',
+    short: 'Backtest',
+    icon: 'backtest',
+    group: 'pesquisa',
+    hint: 'Simulações históricas com custos',
+    load: () => import('../pages/backtesting.js'),
+  },
+  {
+    id: 'conhecimento',
+    label: 'Knowledge Center',
+    short: 'Acervo',
+    icon: 'knowledge',
+    group: 'pesquisa',
+    hint: 'Artigos, livros, métodos e documentação',
+    load: () => import('../pages/knowledge.js'),
+  },
+  {
+    id: 'evolucao',
+    label: 'Learning & Evolution',
+    short: 'Evolução',
+    icon: 'learning',
+    group: 'pesquisa',
+    hint: 'Experimentos, evidências e promoção',
+    load: () => import('../pages/learning.js'),
+  },
+  {
+    id: 'risco',
+    label: 'Risk Management',
+    short: 'Risco',
+    icon: 'risk',
+    group: 'controle',
+    tab: true,
+    required: true,
+    hint: 'Risk Gate, limites, posições e bloqueios',
+    load: () => import('../pages/risk.js'),
+  },
+  {
+    id: 'sistema',
+    label: 'System Monitor',
+    short: 'Sistema',
+    icon: 'system',
+    group: 'controle',
+    hint: 'Módulos, API, logs e diagnóstico',
+    load: () => import('../pages/system.js'),
+  },
+  {
+    id: 'configuracoes',
+    label: 'Configurações',
+    short: 'Ajustes',
+    icon: 'settings',
+    group: 'controle',
+    required: true,
+    hint: 'Aparência, dados, integrações e módulos',
+    load: () => import('../pages/settings.js'),
+  },
+]);
+
+/** code: 'core' = há código no repositório; 'planned' = ainda não existe; 'disabled' = desativado por decisão. */
+export const MODULES = Object.freeze([
+  {
+    id: 'data-feed',
+    name: 'Market Data Feed',
+    code: 'core',
+    path: 'markets/data_feed.py',
+    page: 'mercados',
+    role: 'Coleta candles públicos e grava no SQLite. Ativos no código: BTCUSDT, ETHUSDT, XRPUSDT.',
+  },
+  {
+    id: 'market-intel',
+    name: 'Market Intelligence',
+    code: 'core',
+    path: 'core/intelligence/market.py',
+    page: 'mercados',
+    role: 'Médias 5 e 20, RSI 14 e volatilidade dos retornos.',
+  },
+  {
+    id: 'atr',
+    name: 'Average True Range',
+    code: 'core',
+    path: 'core/intelligence/atr.py',
+    page: 'mercados',
+    role: 'ATR 14 com suavização de Wilder e preço de stop por múltiplo de ATR.',
+  },
+  {
+    id: 'strategy-lab',
+    name: 'Strategy Lab',
+    code: 'core',
+    path: 'core/intelligence/strategy.py',
+    page: 'estrategias',
+    role: 'Classifica regime (ALTA, BAIXA, LATERAL) e sinal.',
+  },
+  {
+    id: 'decision',
+    name: 'Decision Engine',
+    code: 'core',
+    path: 'core/decision/engine.py',
+    page: 'ai-core/decisoes',
+    role: 'Pontua oportunidades. Corte mínimo: 70 pontos.',
+  },
+  {
+    id: 'risk',
+    name: 'Risk Manager',
+    code: 'core',
+    path: 'core/risk/manager.py',
+    page: 'risco',
+    role: 'Dimensiona a posição e bloqueia o que excede os limites.',
+  },
+  {
+    id: 'simulation',
+    name: 'Simulation Engine',
+    code: 'core',
+    path: 'simulation/engine.py',
+    page: 'risco',
+    role: 'Conta virtual, posições, stops, patrimônio e drawdown.',
+  },
+  {
+    id: 'orchestrator',
+    name: 'Central Orchestrator',
+    code: 'core',
+    path: 'core/orchestrator/engine.py',
+    page: 'sistema',
+    role: 'Coordena coleta, análise, decisão, risco e registro.',
+  },
+  {
+    id: 'database',
+    name: 'Banco SQLite',
+    code: 'core',
+    path: 'core/database.py',
+    page: 'sistema',
+    role: 'Decisões, candles, contas, posições, eventos e snapshots. A interface nunca o acessa.',
+  },
+  {
+    id: 'api',
+    name: 'API HTTP local',
+    code: 'planned',
+    path: null,
+    page: 'sistema/contratos',
+    role: 'Ponte entre o núcleo Python e esta interface. Contratos em docs/CONTRATOS_API.md.',
+  },
+  {
+    id: 'ai-core',
+    name: 'AI Core',
+    code: 'planned',
+    path: null,
+    page: 'ai-core',
+    role: 'Camada consultiva de linguagem. Sem autoridade sobre risco ou registros.',
+  },
+  {
+    id: 'backtest',
+    name: 'Backtesting',
+    code: 'planned',
+    path: null,
+    page: 'backtesting',
+    role: 'Avaliação histórica de estratégias com custos.',
+  },
+  {
+    id: 'knowledge',
+    name: 'Knowledge Center',
+    code: 'planned',
+    path: null,
+    page: 'conhecimento',
+    role: 'Acervo indexado e busca semântica.',
+  },
+  {
+    id: 'learning',
+    name: 'Learning & Evolution',
+    code: 'planned',
+    path: null,
+    page: 'evolucao',
+    role: 'Registro de experimentos e critérios de promoção.',
+  },
+  {
+    id: 'live-execution',
+    name: 'Execução real',
+    code: 'disabled',
+    path: null,
+    page: 'risco',
+    role: 'Desativada por decisão de projeto. Não há código, contrato nem botão para ela.',
+  },
+]);
+
+export const pageById = (id) => PAGES.find((p) => p.id === id);
+export const moduleById = (id) => MODULES.find((m) => m.id === id);
