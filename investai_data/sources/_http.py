@@ -32,13 +32,12 @@ def get_json(url: str, params: dict | None = None, timeout: float = DEFAULT_TIME
         # HTTPError tambem e um response file-like; em varias plataformas o
         # objeto mantem o socket/arquivo aberto ate close() explicito. Fechar
         # aqui evita ResourceWarning em respostas como HTTP 429/503.
-        response = getattr(exc, "fp", None)
-        if response is not None:
-            try:
-                response.close()
-            except (OSError, ValueError):
-                # A falha no fechamento nao deve ocultar o status HTTP original.
-                pass
+        try:
+            # Fecha o proprio HTTPError, incluindo seu estado interno.
+            exc.close()
+        except (AttributeError, OSError, ValueError):
+            # A falha no fechamento nao deve ocultar o status HTTP original.
+            pass
         raise ProviderError(f"HTTP {exc.code} em {url}") from None
     except (URLError, socket.timeout, TimeoutError, OSError) as exc:
         raise ProviderError(

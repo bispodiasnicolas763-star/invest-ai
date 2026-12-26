@@ -56,9 +56,12 @@ class TestHttpTransport(unittest.TestCase):
 
     def test_get_json_http_timeout_and_invalid_json(self):
         error = HTTPError("https://example.test", 429, "limited", {}, None)
-        with patch.object(http_mod, "urlopen", side_effect=error):
-            with self.assertRaises(ProviderError):
-                get_json("https://example.test")
+        original_close = error.close
+        with patch.object(error, "close", wraps=original_close) as close_mock:
+            with patch.object(http_mod, "urlopen", side_effect=error):
+                with self.assertRaises(ProviderError):
+                    get_json("https://example.test")
+            close_mock.assert_called_once_with()
         with patch.object(http_mod, "urlopen", side_effect=TimeoutError("slow")):
             with self.assertRaises(ProviderError):
                 get_json("https://example.test")
