@@ -41,3 +41,8 @@ invest_ai_codigo_auditoria.zip
 .DS_Store
 Thumbs.db
 simulation/pre-accounting-*/
+
+# Coverage artifacts
+.coverage
+.coverage.*
+htmlcov/

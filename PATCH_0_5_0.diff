@@ -1,0 +1,3066 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index a0f213a..41c08cc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,16 +1,29 @@
+ # Changelog
+ 
++## 0.5.0 — orquestracao, conhecimento governado e Strategy Lab (25/12/2026)
++
++- Novo `investai_orchestrator`: pipeline analitico DATA → QUANT → BRAIN, isolamento de falhas por ativo, eventos rastreaveis, validacao de barras e relatorios serializaveis.
++- O orquestrador declara explicitamente `RISK_PRECHECK=NOT_RUN`, `risk_status=NOT_ASSESSED` e `execution=DISABLED`; nao importa motor de simulacao, broker ou APIs de abertura.
++- KnowledgeBase ganhou SHA-256 por documento, deduplicacao opcional serializada, metadados de procedencia, trust tier declarado, datas de publicacao/validade e ciclo de vida CURRENT/SUPERSEDED/RETRACTED.
++- Busca e RAG ignoram por padrao documentos expirados, futuros, superseded ou retracted; citacoes carregam hash e proveniencia. Bancos legados recebem backfill idempotente.
++- Novo `investai_quant.StrategyLab`: registro allowlisted de candidatos, grade parametrica limitada, walk-forward, hashes de dataset/configuracao, experimentos SQLite, comparacao apenas em dataset identico e gates heurísticos explicitos.
++- Nenhum candidato e promovido automaticamente; candidatos permanecem `RESEARCH_ONLY`, com resultados `INSUFFICIENT_EVIDENCE`, `REJECTED_BY_HEURISTIC` ou `REVIEW_REQUIRED`.
++- Deduplicacao e registros concorrentes do Strategy Lab usam `BEGIN IMMEDIATE` para proteger operacoes idempotentes.
++- Testes de integracao DATA/QUANT/BRAIN, falhas isoladas, contratos invalidos, concorrencia, governanca da KB, validacao temporal, anti-leakage e nao-promocao.
++
++Limites: o orquestrador ainda nao chama o Risk Gate nem integra os novos limites multidimensionais dentro de uma transacao de abertura; apenas explicita que risco nao foi avaliado. O Strategy Lab usa bibliotecas de estrategia allowlisted e walk-forward existente; nao executa nested/purged cross-validation nem controla por si so o vies de multiplos testes. `REVIEW_REQUIRED` e somente uma classificacao heuristica de pesquisa, nunca autorizacao de operacao.
++
+ ## 0.4.0 — limites multidimensionais de carteira (25/12/2026)
+ 
+ - Risk PortfolioLimits agora aceita tetos por classe de ativo, setor, moeda e fator.
+-- Metadados são explícitos por símbolo; ausência de dados exigidos ou limite não configurado para grupo observado bloqueia o pre-flight, sem inferências silenciosas.
+-- Exposição de classe/setor/moeda é medida como percentual do notional bruto; fator usa notional ponderado por beta absoluto.
+-- Limites são normalizados e imutáveis; limites pendentes entram no cálculo.
+-- Testes para agregação multi-símbolo, fatores long/short, metadados ausentes/malformados e enforcement via `require_no_violations`.
+-- Testes de encerramento abrupto do processo durante migração, ingestão e abertura simulada: SQLite recupera integridade e reverte schema/candles/checkpoint, nonce, caixa e posição não confirmados.
+-- Fuzz determinístico de 750 linhas OHLCV adversariais para testar rejeição sem exceções inesperadas.
++- Metadados sao explicitos por simbolo; ausencia de dados exigidos ou limite nao configurado para grupo observado bloqueia o pre-flight, sem inferencias silenciosas.
++- Exposicao de classe/setor/moeda e medida como percentual do notional bruto; fator usa notional ponderado por beta absoluto.
++- Limites sao normalizados e imutaveis; limites pendentes entram no calculo.
++- Testes para agregacao multi-simbolo, fatores long/short, metadados ausentes/malformados e enforcement via `require_no_violations`.
++- Testes de encerramento abrupto do processo durante migracao, ingestao e abertura simulada.
++- Fuzz deterministico de 750 linhas OHLCV adversariais.
+ 
+-Limite: permanece um pre-flight read-only. O SimulationEngine não invoca automaticamente estes limites; enforce atômico requer metadados versionados dentro da transação de abertura.
++Limite: permanece um pre-flight read-only. O SimulationEngine nao invoca automaticamente estes limites; enforce atomico requer metadados versionados dentro da transacao de abertura.
+ 
+ ## 0.3.0 — ingestao incremental e backtest multiativo (25/12/2026)
+ 
+@@ -20,21 +33,16 @@ Limite: permanece um pre-flight read-only. O SimulationEngine não invoca automa
+ - Rate-limit minimo por instancia, thread-safe e configuravel.
+ - UPSERT idempotente para janela sobreposta; checkpoint monotonicamente crescente.
+ - Backtest multiativo experimental com caixa compartilhado, LONG/SHORT 1:1, stops, limite por posicao, teto de exposicao bruta e maximo de posicoes.
+-- Alocacao deterministica por forca de sinal e simbolo; historico de cada estrategia e limitado a barras ja observadas.
+-- Testes para concorrencia, rollback atomico, retry, rate-limit, idempotencia, custos e carteira multiativo.
+ 
+-Limites: sem cursor universal de historico, WebSocket, rate-limit distribuido, calendario de sessoes, custos por classe/venue, FX, borrow/funding ou liquidacao. Metricas anualizadas do portfolio podem ser enviesadas com timestamps assincronos. Sem execucao financeira real.
++Limites: sem cursor universal de historico, WebSocket, rate-limit distribuido, calendario de sessoes, custos por classe/venue, FX, borrow/funding ou liquidacao. Sem execucao financeira real.
+ 
+ ## 0.2.0 — continuidade tecnica (25/12/2026)
+ 
+-- Endurecimento de validação numérica dos indicadores, métricas e camada consultiva.
++- Endurecimento de validacao numerica dos indicadores, metricas e camada consultiva.
+ - Backtest LONG/SHORT simplificado e sizing direcional, com limites explicitados.
+-- Melhorias em auditoria concorrente, preflight de risco agregado e migrações SQLite serializadas.
+-- CSV histórico com classe de ativo/flag adjusted e persistência dessas propriedades.
+-- Testes negativos para NaN, infinito, booleanos, inteiros extremos, schema antigo, concorrência, stops e estouros de execução simulada.
+-- Stress testing de carteira LONG/SHORT com choques por símbolo e relatório de perda/comprometimento de capital.
+-- Block bootstrap histórico com seed reproduzível, amostragem em blocos, VaR/CVaR empíricos e distribuição de drawdown.
+-- Scripts padronizados de qualidade, configuração pytest/coverage e workflow CI 3.11–3.14.
+-- Documentação de segurança, arquitetura, roadmap e validação no Termux.
+-
+-Esta versão não habilita negociação real nem declara validação no Termux.
++- Melhorias em auditoria concorrente, preflight de risco agregado e migracoes SQLite serializadas.
++- CSV historico com classe de ativo/flag adjusted e persistencia dessas propriedades.
++- Stress testing de carteira LONG/SHORT e block bootstrap historico reprodutivel.
++- Scripts padronizados de qualidade, configuracao pytest/coverage e workflow CI 3.11–3.14.
++
++Esta versao nao habilita negociacao real nem declara validacao no Termux.
+diff --git a/ENTREGA.md b/ENTREGA.md
+index cc1e491..a7887c4 100644
+--- a/ENTREGA.md
++++ b/ENTREGA.md
+@@ -1,40 +1,45 @@
+-# Entrega consolidada — INVEST AI 0.4.0
++# Entrega consolidada — INVEST AI 0.5.0
+ 
+-Data: 25/12/2026 | Estado: SIMULATION / advisory-only.
++**Data:** 25/12/2026 | **Estado:** SIMULATION / advisory-only.
+ 
+-## Conteúdo
++## Escopo desta entrega
+ 
+-Projeto consolidado (núcleo legado + cinco pacotes modulares), testes, documentação, workflow CI, scripts de qualidade, backups da etapa anterior e backups dos arquivos modificados. `PATCH_NEXT_STAGE.diff` contém as alterações das etapas 0.3.0 e 0.4.0 em relação à versão 0.2.0. `MANIFEST.sha256` verifica a integridade dos arquivos incluídos.
++Cópia local da versão 0.4.0, expandida com as camadas ORCHESTRATOR, KNOWLEDGE e STRATEGY LAB. A versão anterior foi preservada. A entrega inclui o núcleo legado e os seis pacotes modulares, testes, documentação, scripts de qualidade, relatório técnico, patch incremental e manifesto SHA-256.
+ 
+-## Validação reproduzida
++## Validação final reproduzida
+ 
+-- 667 testes e 984 subtestes aprovados.
++- 705 testes aprovados e 1.012 subtestes aprovados.
+ - `compileall` aprovado.
+-- 90,1% de cobertura total nos cinco pacotes `investai_*`; não inclui `core/`, `simulation/`, `markets/`.
+-- Quatro smoke tests do legado aprovados.
+-- Três testes de encerramento abrupto do processo (migration/ingestão/abertura simulada) aprovados; 750 casos adversariais OHLCV fuzz determinísticos passaram.
+-- Nenhum `ResourceWarning` na suíte.
+-- Ambiente: Linux x86_64, Python 3.13.5, SQLite 3.46.1, pytest 9.0.2.
+-
+-## Recursos acrescentados
+-
+-- Ingestão incremental com checkpoint SQLite, retry/backoff, rate-limit local e persistência atômica de dados + checkpoint.
+-- Backtest multiativo experimental com caixa compartilhado, LONG/SHORT 1:1, stops, limite por posição e teto de exposição bruta.
+-- Pré-flight de concentração por classe de ativo, setor, moeda e fator, com metadados explícitos e falha fechada quando faltam dados/limites.
+-
+-## Instalação de teste no Termux
+-
+-1. Extraia em pasta nova; não sobrescreva a versão funcional.
+-2. Instale Python e unzip (`pkg install python unzip`).
+-3. Execute `python -m pip install -r requirements-dev.txt`.
+-4. Execute `bash scripts/termux_validate.sh` e preserve a saída integral.
+-5. Só substitua a instalação principal depois de validar no aparelho e fazer backup de bancos/dados.
+-
+-## Segurança e limites
+-
+-- Nenhuma credencial de corretora foi adicionada; nenhuma ordem real é enviada ou autorizada.
+-- Ingestão ainda não tem WebSocket, cursor histórico universal nem rate-limit distribuído.
+-- Backtest multiativo usa custos uniformes e não modela FX, calendário, borrow/funding, liquidação ou impacto de mercado. Métricas anualizadas podem ser enviesadas em séries assíncronas.
+-- Limites multidimensionais de RISK são read-only/pre-flight, não estão ligados atomicamente ao motor e dependem de metadados fornecidos pelo chamador.
+-- Não houve push, commit ou merge no GitHub; `main` permanece intacta.
+-- Esta entrega não é validação Termux nem prova de rentabilidade.
++- 91,0% de cobertura nos seis pacotes modulares (`investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain`, `investai_orchestrator`).
++- 4.292 instruções e 1.542 ramificações medidas.
++- Testes focais das três camadas: 62 testes e 42 subtestes aprovados.
++- Python 3.13.5, SQLite 3.46.1, pytest 9.0.2, coverage.py 7.13.3, Linux x86_64.
++- `scripts/termux_validate.sh` passou no Linux, mas `PREFIX` não foi detectado. Não é validação nativa no Termux/Android.
++
++## Recursos adicionados
++
++- **ORCHESTRATOR:** pipeline analítico DATA → QUANT → BRAIN, verificação de contrato de barras, isolamento de falhas por ativo/estratégia, eventos e relatório serializável. RISK é explicitamente `NOT_ASSESSED`; execução fica desativada.
++- **KNOWLEDGE:** hash de conteúdo, metadados de procedência/validade, deduplicação concorrente opcional, ciclo de vida documental, backfill de documentos legados e citações RAG ampliadas.
++- **STRATEGY LAB:** candidatos allowlisted, grades limitadas, avaliação walk-forward persistida, hashes de dataset/configuração/protocolo, idempotência e comparação sob mesma base de dados e protocolo.
++
++## Instalação e validação no Termux
++
++1. Extraia em uma pasta nova; não sobrescreva a instalação existente.
++2. Faça backup da pasta do projeto e de bancos/dados locais.
++3. Instale Python e unzip: `pkg install python unzip`.
++4. Instale dependências de desenvolvimento: `python -m pip install -r requirements-dev.txt`.
++5. Execute `bash scripts/termux_validate.sh` e preserve a saída integral.
++6. Só considere substituir a instalação principal depois da validação nativa no aparelho e de um teste de restauração do backup.
++
++## Limites e segurança
++
++- O projeto permanece `SIMULATION` / advisory-only. Não há credenciais de corretora nem negociação real.
++- ORCHESTRATOR não chama o Risk Gate. `RISK_PRECHECK=NOT_RUN` é explícito; sinais não são autorizações.
++- KNOWLEDGE não verifica automaticamente autoridade ou veracidade de uma fonte; trust tier é editorial.
++- STRATEGY LAB não faz nested/purged CV, correção de múltiplos testes ou promoção automática; seus gates são heurísticos, não prova de rentabilidade.
++- Os testes de integração usam provider sintético. A qualidade de APIs e cotações em tempo real não foi validada nesta etapa.
++- Limites multidimensionais do RISK ainda são preflight/read-only, não enforcement atômico dentro do motor legado.
++- Linux não substitui teste real no Termux/Android.
++- Não houve push, commit, merge ou modificação remota no GitHub; `main` continua intacta.
++
++Consulte `RELATORIO_ETAPA_0_5.md`, `TEST_RESULTS.txt`, `docs/ARCHITECTURE_STATUS.md` e `docs/ROADMAP.md`.
+diff --git a/MANIFEST.sha256 b/MANIFEST.sha256
+index 4438d3e..c2eef59 100644
+--- a/MANIFEST.sha256
++++ b/MANIFEST.sha256
+@@ -1,17 +1,18 @@
+ efe26955c6db672180c4cfef071fa704020ed7defbb69d2ad33c8edb72f0ad6b  ./.github/workflows/quality.yml
+ 149a587bd62f368d4e6d7ce9b9cb0db8c34921825bf49fa81a0fc1ab70b84737  ./.gitignore
+-500b18c477fb7232a9846612a21f24d3ec50d9ad6fb5790e9d1a47214bdebace  ./CHANGELOG.md
+-e00b191dad4413bdf79138d0f828a93430100f89bdd5d4ea6338b1249ad22279  ./ENTREGA.md
+-96252b905893c9d864d035b6ebf24bb9afb3ccf72936606eeb7911f25930f5ce  ./PACOTES_MODULARES.md
++e5c176ec2063e346d6ea38ad5b4c4abd56340616a6e2faa2e051d50a0c75ba9a  ./CHANGELOG.md
++a872ea8c1d5ecfda4c36e8dfa04b76a642b951a276b0f9b3d2a1c8549239d7c8  ./ENTREGA.md
++ee47152532c42d0db1b1876d95a853409a75c336d37ebaed6a31d2537d27dd59  ./PACOTES_MODULARES.md
+ ebf9fe430d2a33e335568b8ec3b9d619a753c98b2899ae30df5315db3a65ac9a  ./PATCH_FULL_PROGRESS.diff
+ fc1b58248b02d5373a700a9edfc47a6a4def2dd8ccc24ca02405e0247570ffa8  ./PATCH_NEXT_STAGE.diff
+-ae1df7a3f527fa5283ee3a87eb46a0ad656979e6852035a411699eb498f8e2a3  ./README.md
++331de52f5346d7c8277d795ace9660450fc85be27a8ef7c36f01696936145d9a  ./README.md
+ a868823903ab6738418ec7239bf30ae5cf447ff7f63959bebe61fe5d5b1b9fb6  ./RELATORIO_ETAPA_0_4.md
++e887ec912c1c7d30e2c2e705297a6cbc0c1523625fb05f3ba07b7de7949f98ec  ./RELATORIO_ETAPA_0_5.md
+ 10c2e06c925ddea4b65bc67c7854773730f8b9150a23b6491f27e05e1189245e  ./RELATORIO_FINAL_RISK_GATE.md
+ 087c0b21a01e9e4245bf0b7cfabc04be0d8e1c64aacf94e840235a5f9b28f796  ./RELATORIO_PROGRESSO_INTEGRAL.md
+ 5262572553808b63728a0265dc38156bec918698b4395e2e3c01dd3f100e0d2c  ./RELATORIO_RISK_GATE.md
+ ccc4aab15b63f7d38b13e2c0b1b6cfd0d309e5919f9a4c6e693cac43e4a1a24e  ./SECURITY.md
+-2693f3472801f65c0fc149d26509ba220790a4f087de15d935d2e7aae9fb81c4  ./TEST_RESULTS.txt
++cb5443881debd6fd45b6b4f2bebccfe6afcc6da1e8f3266a9127fe8bed720e30  ./TEST_RESULTS.txt
+ e2bcfa80553ead78c3e82b94fdbcebbb6d1ce60bd0cdf82c865c5772cb714362  ./backups/continued_progress_pre_2026-12-25/audit.py
+ 2d56912d8c0aca2121cf22e5da55e720c30fb9a11b3a142d1a97ac3f35805566  ./backups/continued_progress_pre_2026-12-25/authorization.py
+ 4d1ec812edbbc115bcbe9ced1e36a19acec2e796526859ddd4db6c134eb4da59  ./backups/continued_progress_pre_2026-12-25/backtest.py
+@@ -63,27 +64,27 @@ d14a7f6408ff24a19fb34657212691d0a9161abf873ff33b151063dc774e4473  ./core/intelli
+ 514989e60b743627770e7e8bb84ff3681be924db5f610b2097aea3563e61262f  ./core/orchestrator/engine.py
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/risk/__init__.py
+ 992dd546f7d50cc00d0879b8ae1abc2942dcbbc134d395fe0dda2dc2016a3cd9  ./core/risk/manager.py
+-8f3da0c68062342e5f7e6c3b2045a7acfbf9862387880f949b1af52e1be705be  ./docs/ARCHITECTURE_STATUS.md
+-e877f0c9e6de34f09631a0f329ae7a6cd8676c667a17448a490488d92206f31e  ./docs/ROADMAP.md
++651fcd5f27bf7ef1f1cb6d00e1d9ed12c6c4b83479906015494e2d78abc36357  ./docs/ARCHITECTURE_STATUS.md
++cb89e4731c774eb72edf05f36fa6197e4eb61df8fe2ed8f7d3e4cb627465117d  ./docs/ROADMAP.md
+ 969db5d0675c5790a3b28f15b63700d614d9d791cc750445e2f5e6318805211f  ./docs/TERMUX_VALIDATION.md
+-000a6d961e6a76f3f0c90c7e3317dc1edc086310bb2d6cf88d7774b29702346d  ./investai_brain/README.md
++d2faa16615852d3f426c5d7e985e70918990eae7197bb3858b464e306130543b  ./investai_brain/README.md
+ 8c97ff8bc7231ba668970e4808ecea955963e5846ad31ade57ab32ea8217ee0a  ./investai_brain/REPORT.md
+-2d5987684d6e60137f2e66e361345566e423766b6f2123c0e1278faa40efa16f  ./investai_brain/__init__.py
++4d18dbee0edabf7647c5c62a2576adc865f387321ce137a2dc01ce415d6c888c  ./investai_brain/__init__.py
+ facf8e03f3d2c3364c5e50472cb8d043a0bcd5656f5930e4a4e3f00c4ced32dc  ./investai_brain/advisor.py
+ 48d64a76bc07239bbaadc382a95102a0c7ab6aec84ae26102745ca7eed220110  ./investai_brain/evidence.py
+ ab532f607bec4f1a28c8048dfa6da5b88672175a8ba994a928e6d8e7d08797d2  ./investai_brain/guardrail.py
+-3a393c11db3f4a9b964821bcb1e575c8c5b72520850b8d24e677217a483ef898  ./investai_brain/knowledge.py
++108623cab740a193b30f865c4e70d47e3fdade95296595ed11efc31b33c42d56  ./investai_brain/knowledge.py
+ ea2bd0f8e2ca60b0dc3fc5a800b8032b9a063deb52ea007b70a5d0ae8f5d167a  ./investai_brain/learning.py
+ 9dfeff5d5fe14096acb78fff5c244158b7b63fe23713747c60fbaae35f8566f5  ./investai_brain/memory.py
+ 05fb89397abb9658a85f93056361310b0e8ff4d1a8bc2c7204402316e85eed77  ./investai_brain/model_management.py
+-628d693d1ec310d85abdb37e2669953026aa7b10769eb213bf9891d463849b1d  ./investai_brain/rag.py
++9f08622bb4032e02606426c095c56e699af18d16e374e67113115d935581b4f0  ./investai_brain/rag.py
+ 42ced2e1cb2bfb68af4cac05bd229fcc74a0a68e77516c2b5508196a3b474a31  ./investai_brain/requirements.txt
+-fc3f2b6d2d68f0c5f39bb4b2d9c41df399414d04e50dfade77dafe75b5c37873  ./investai_brain/research.py
++013483a26752415fb78e31a92e7abc73733cb0df2c971c69284865b4fc9f74a5  ./investai_brain/research.py
+ 543152073d6d786bc102bb9fac43e34298cb50dfe21a0d9fc3db61efdeb99a89  ./investai_brain/tests/__init__.py
+ 54e1eeeafb6fa03fc5304e7510163ce091b6a4e318be43f378bb0ecc6a44377f  ./investai_brain/tests/test_advisor.py
+ ab2496ec51d8594178ce6e01a5ea8fbd695b7e0f6f2823ab306fc404f557ed48  ./investai_brain/tests/test_evidence_learning.py
+ 3b6b2e9011f3b147f0c0f09dd4f4178afe47e083afedad96f296183475fee46a  ./investai_brain/tests/test_guardrail.py
+-12b0ab9fa3a28c990a7027de5a40da866f048926095e47769f40ea7851abcec0  ./investai_brain/tests/test_knowledge_rag.py
++f06a6a10c4f244f0023a288a288dce44811c9e2c5f6879507836a09bf34b5ea1  ./investai_brain/tests/test_knowledge_rag.py
+ b07f292b91d8bf083fa68ce89c9e8c65dc8908f8d139d622af4cadfcd573571d  ./investai_brain/tests/test_memory_research.py
+ 12a57426a15648b0b9ce16145e1408b1dd2a39a8a8c7e504d4974907c8b5ba65  ./investai_core/README.md
+ 683e86fcfaa5de8535370dae0c1bb8ec6f2c3972fe2e039fbc7b5fb7f414f492  ./investai_core/REPORT.md
+@@ -129,13 +130,18 @@ e6f604bab6b1c482e62eef159870f9f3012118e534e04ac52db8ff98baef7591  ./investai_dat
+ 5d5338bd02365efd7a7cd33ca6e8b940900d962608d8e4016735da7136fde356  ./investai_data/tests/test_sources.py
+ 90bc12f2eef3c52bb551b10b886aadc15eae26d3308bbdf7a5d23e1367f7cdc2  ./investai_data/tests/test_validators.py
+ 068cadd00a816e656354f10d91e80cd584c4c7a2819baa39431261279e68ae2e  ./investai_data/validators.py
+-ccb83036bffa75d5620a12d9caff7c73224aab58cbe1f8d0f27224736d987b3c  ./investai_quant/README.md
++08fdfd5061ffdf74a940e40e2c0ec571369f86149662f51802897da01f2669b7  ./investai_orchestrator/README.md
++53befb8e62d65da9cb2a51511d9278c1e11f9a09e514594d4154e4db86f8a8d9  ./investai_orchestrator/__init__.py
++91647df9d4386e2ac333e46e988fa4670eb47a0f3848499224ce6e9194cba745  ./investai_orchestrator/engine.py
++0c2e8f8f29bc8bd6eeabe38ec7c14bb594b962b05504316108838b7f8c9aa5fb  ./investai_orchestrator/tests/test_engine.py
++f478b2841c6652f28f6cb252d9969a5f00a1f185847331b0b630b92ba867bf8a  ./investai_quant/README.md
+ 5548df12f5aced1b8b671a3bd7c2674108280f8fbe53b790be5c6a6392b975f8  ./investai_quant/REPORT.md
+-d29fa15cc45692521af88e059d86de7cc5c83af9fb2293b2d6ff060e52fde038  ./investai_quant/__init__.py
++8b683eac91fe8ef98013cd539c7e502a675171090d2ba8c8354226e039671669  ./investai_quant/__init__.py
+ f9a296ab1bc82b7b513cae4e7632d4eeea246aba703483a0167549caf95279ce  ./investai_quant/backtest.py
+ f0199a0f501c154fd140a15dfde1e9d1ca2f6da0aa129ee31511824dc44b1bba  ./investai_quant/bootstrap.py
+ 14451d0a189cfec162cfc3b60e9db7f096eaeacc2e911f44724ec9d0f3653b6e  ./investai_quant/costs.py
+ 5ad0a92aa840014770690579e5ae3cf1505716b315f5705f42e1b56f00f4ec0c  ./investai_quant/indicators.py
++10e49118bde3bfbc33be460aed6a2113e5be29d7b5419604cc6d94351f8556a5  ./investai_quant/lab.py
+ a469498002849f9d88defcc754eff7af91ff3b6c8bf8fd8d7dbd519e3744afb7  ./investai_quant/metrics.py
+ ec814e573e338762baf87615ac4518034627b84c2d0236622ba0907b118a59ae  ./investai_quant/portfolio_backtest.py
+ 3bdaf40ef395af12abd7f98c83d30b5d8ea02330732fd6b287f881d53977ea3d  ./investai_quant/requirements.txt
+@@ -144,6 +150,7 @@ bb4d550656378878359915cae7e5b2992bf4a24e164e1e83225a401c25fe9164  ./investai_qua
+ 1f9cef881dc4dd3e588126cd77a7f72beb1a0b16dda133b3dfb05ec2510423d7  ./investai_quant/tests/test_backtest.py
+ 9ac3eed2420adf75faaf15381f09709ad2436d247177373ec385397d752a7aa3  ./investai_quant/tests/test_bootstrap.py
+ 8d5c3c1cd260c50bc0d5ee1851d9b40ad06fb204fd76e9b4515e9ae243d28bdd  ./investai_quant/tests/test_indicators.py
++168b0fed6c879f3b7ba47d8d738f66a1cbcb0d51f26e31ac34c3da5f45792bb1  ./investai_quant/tests/test_lab.py
+ ecc044e3bd5f0a23a601f63a5685b47e24f9973dc523522276f4c2509a2171eb  ./investai_quant/tests/test_metrics_costs.py
+ 7cc4d6a3f93e0b728909a30e222d5f913a01a0c6eecab4ca5b9e4475f366c50d  ./investai_quant/tests/test_portfolio_backtest.py
+ be64a484f1367f0e65173a6b08ce9ea882e6f36f6800be2a61767c30847f7b45  ./investai_quant/tests/test_strategies.py
+@@ -170,10 +177,10 @@ f849e4664c36c562e24a20dc12ada0cd766dd2eece0ff13149a2dd43441aef02  ./investai_ris
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./markets/__init__.py
+ 297624bb4f99ca28d3cc9ce636569400fd8254c4529e877ab1603b4bb0a68541  ./markets/data_feed.py
+ 8f950a894381f0020d843dd17b27bff8f634c0194f9972ee08023f573e6b58d6  ./markets/live_analysis.py
+-9cf86521270890a6c866cdb0d736fa23e7aedddc0e8299297392e3ef5359576e  ./pyproject.toml
++a7b0367dc096a295502c0c9db5f2dc3d1bd650b5650dcb34f969682d1edf5497  ./pyproject.toml
+ 55a6bc96bd28d3c2fa54bb57d3de3b4517ab69ff90db80392c693b89154b604c  ./requirements-dev.txt
+ 7007b811f723870e77870f9107b75d256f34515f993d9d37ee9a93947ee54865  ./scripts/integrate_atr.py
+-382f706e89384a1faf7f211be1eb0fd240cef69737bb7f9e2233ca0c5b80bdde  ./scripts/run_quality.sh
++0834c49dc7a6f91200423c7eecbb3a5ace627b38a51cf777e4af93020f712499  ./scripts/run_quality.sh
+ 13ac08e57894a9ed2543b29be9681d33fac4d02bc09715d0e753bff8ae1c1e0e  ./scripts/termux_validate.sh
+ 483a12bec785d107ccdf1edf42d6022e3661b0ffc319c48d469d0eb9add8c86b  ./simulation/engine.py
+ dbd0df7ed92f3cbedfc8795409111ee7fcdeeb3436c2e3ff56321fc41c463ca4  ./tests/test_analysis_pipeline.py
+diff --git a/PACOTES_MODULARES.md b/PACOTES_MODULARES.md
+index 25b1e59..8d39591 100644
+--- a/PACOTES_MODULARES.md
++++ b/PACOTES_MODULARES.md
+@@ -1,11 +1,9 @@
+-# INVEST AI — visão consolidada da entrega atual
++# INVEST AI — visao consolidada da entrega atual
+ 
+-Este documento substitui a fotografia inicial dos cinco pacotes. Os números antigos de testes/cobertura e as limitações iniciais abaixo não devem ser usados como estado atual.
++- Arquitetura: `investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain` e `investai_orchestrator`, alem do nucleo legado `core/`, `simulation/`, `markets/`.
++- Estado operacional: `SIMULATION` / advisory-only; nenhuma negociacao real habilitada.
++- Novidades 0.5.0: orquestracao analitica DATA→QUANT→BRAIN, governanca documental com proveniencia/validade e Strategy Lab persistente com walk-forward e sem promocao automatica.
++- Quantitativos e ambiente: ver `TEST_RESULTS.txt` e `RELATORIO_ETAPA_0_5.md`.
++- Limites ainda abertos: integracao transacional de RISK, Termux/Android nativo, purged/nested validation, vies de multiplos testes e modelos de microestrutura.
+ 
+-- Arquitetura: `investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain` + núcleo legado `core/`, `simulation/`, `markets/`.
+-- Estado operacional: `SIMULATION` / advisory-only; nenhuma negociação real habilitada.
+-- Quantitativo atual: ver `TEST_RESULTS.txt` e `RELATORIO_PROGRESSO_INTEGRAL.md`.
+-- Capacidades novas nesta consolidação: backtest LONG/SHORT simplificado, walk-forward estrito, block bootstrap histórico, stress testing por cenário, CSV local multi-classe e validação numérica/concorrência reforçada.
+-- Ambiente e limites: ver `docs/ARCHITECTURE_STATUS.md`, `docs/ROADMAP.md`, `SECURITY.md` e `docs/TERMUX_VALIDATION.md`.
+-
+-A cópia de trabalho não contém metadados Git suficientes para declarar commit remoto. O `main` não foi alterado nem há merge declarado nesta entrega.
++A copia de trabalho nao contem metadados Git suficientes para declarar commit remoto. O `main` nao foi alterado nem ha merge declarado nesta entrega.
+diff --git a/README.md b/README.md
+index 6c6b410..765d7e4 100644
+--- a/README.md
++++ b/README.md
+@@ -21,15 +21,43 @@ providers atuais nao oferecem cursor universal, a coleta reprocessa uma janela
+ sobreposta e depende do UPSERT para idempotencia. Consulte
+ `investai_data/README.md`.
+ 
++## Orquestracao analitica
++
++O pacote `investai_orchestrator` coordena uma rodada DATA → QUANT → BRAIN,
++com isolamento de falhas por ativo, validacao de barras, sinais, backtests,
++RAG/Advisor opcionais e eventos estruturados. O relatorio explicita
++`risk_status=NOT_ASSESSED`, `RISK_PRECHECK=NOT_RUN` e `execution=DISABLED`:
++a camada nao substitui o Risk Gate nem possui autoridade de execucao.
++
++## Conhecimento com procedencia
++
++A KnowledgeBase registra SHA-256 do conteudo, tipo de fonte, datas de
++publicacao/validade, tags e nivel editorial de confianca. Documentos podem
++ser superseded/retracted; a busca padrao exclui documentos fora da validade
++ou que nao estejam CURRENT. As citacoes do RAG preservam o hash e os
++metadados. O `trust_tier` e declarado pelo catalogador, nao verificado
++automaticamente.
++
++## Strategy Lab
++
++`investai_quant.StrategyLab` registra candidatos allowlisted, gera grades
++parametricas limitadas e executa walk-forward persistido com hash do dataset
++e da configuracao. Compara candidatos apenas sob dataset/timeframe/simbolo
++identicos e classifica resultados como evidencia insuficiente, rejeicao
++heuristica ou revisao humana. Nao promove estrategias automaticamente.
++Comparar muitos candidatos no mesmo historico ainda introduz vies de
++multiplos testes; a etapa de validacao nested/purged permanece aberta.
++
+ ## Mapa da arquitetura
+ 
+ | Camada | Responsabilidade | Estado nesta entrega |
+ |---|---|---|
+ | `investai_core/` | Contratos, configuração, SQLite, migrações, logs, relógio e monitoramento | Implementada; testes locais |
+ | `investai_data/` | Providers públicos, CSV histórico, normalização OHLCV, qualidade, cache e ingestão incremental | Implementada; rede depende de disponibilidade externa |
+-| `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT e multiativo, métricas, walk-forward e bootstrap histórico | Implementada para pesquisa/simulação spot simplificada |
++| `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT e multiativo, métricas, walk-forward, bootstrap e Strategy Lab persistente | Implementada para pesquisa; Strategy Lab não promove candidatos automaticamente |
+ | `investai_risk/` | Fachada do Risk Gate legado, pré-flight multidimensional, exposição, sizing, auditoria e stress testing | Implementada; não substitui o gate legado nem aplica limites extras automaticamente |
+-| `investai_brain/` | Knowledge base, busca/RAG extrativa, evidências, memória, aprendizagem e advisor | Implementada como inteligência determinística consultiva; sem LLM integrado |
++| `investai_brain/` | Knowledge base governada, proveniência/validade, RAG com citações, evidências, memória, aprendizagem e advisor | Implementada como inteligência determinística consultiva; sem LLM integrado |
++| `investai_orchestrator/` | Coordenação analítica DATA → QUANT → BRAIN, isolamento de falhas e eventos por etapa | Implementado; não executa Risk Gate nem emite ordens |
+ | `core/`, `simulation/`, `markets/` | Núcleo legado, motor de simulação e integrações existentes | Preservados e incluídos na suíte de regressão |
+ 
+ ## Princípios de segurança
+@@ -117,6 +145,8 @@ O walk-forward exige janelas contíguas e sem sobreposição. O block bootstrap
+ ## Limitações conhecidas e trabalho futuro
+ 
+ - Sem integração LLM (local ou nuvem); o BRAIN usa regras determinísticas e RAG extrativo com citações.
++- O ORCHESTRATOR ainda não executa preflight RISK: registra explicitamente `NOT_ASSESSED`; a integração transacional dos limites multidimensionais segue pendente.
++- O Strategy Lab usa walk-forward clássico e gates heurísticos; ainda faltam nested/purged CV, controle formal de múltiplos testes e validação independente antes de qualquer promoção humana.
+ - Sem execução por corretora, paper trading conectado ou gestão de ordens reais.
+ - Sem derivativos completos: funding, margem, liquidação, contratos, opções e futuros não são modelados.
+ - Providers REST dependem de rede, disponibilidade e mudanças de API; ainda exigem testes contratuais periódicos contra os serviços externos.
+diff --git a/RELATORIO_ETAPA_0_5.md b/RELATORIO_ETAPA_0_5.md
+new file mode 100644
+index 0000000..ebf9ab2
+--- /dev/null
++++ b/RELATORIO_ETAPA_0_5.md
+@@ -0,0 +1,105 @@
++# INVEST AI — Relatório técnico da etapa 0.5.0
++
++**Data:** 25/12/2026  
++**Estado operacional:** `SIMULATION` / advisory-only  
++**Base:** cópia local da versão 0.4.0  
++**Escopo desta etapa:** ORCHESTRATOR, KNOWLEDGE e STRATEGY LAB.
++
++## 1. Resultado executivo
++
++A etapa 0.5.0 acrescenta três camadas de pesquisa e coordenação à arquitetura modular. O pipeline analítico agora consegue executar DATA → QUANT → BRAIN por ativo, a base documental preserva proveniência e ciclo de vida e o Strategy Lab registra experimentos walk-forward reproduzíveis.
++
++Validação final reproduzida nesta cópia:
++
++- **705 testes aprovados e 1.012 subtestes aprovados**;
++- compilação `compileall` aprovada;
++- **91,0% de cobertura** nos seis pacotes `investai_*`;
++- 4.292 instruções e 1.542 ramificações medidas pelo coverage.py;
++- suíte focalizada das três áreas: 62 testes e 42 subtestes aprovados;
++- ZIP testado com `unzip -t`, sem erros de compactação;
++- arquivo extraído do ZIP em diretório limpo: 705 testes e 1.012 subtestes aprovados;
++- patch aplicado a uma cópia limpa da 0.4.0: 705 testes e 1.012 subtestes aprovados;
++- manifesto SHA-256: 211 arquivos verificados tanto no pacote extraído quanto após aplicação do patch.
++
++Ambiente: Linux x86_64, Python 3.13.5, SQLite 3.46.1, pytest 9.0.2 e coverage.py 7.13.3. O script `scripts/termux_validate.sh` também passou neste ambiente, mas informou `Termux PREFIX: nao detectado`. Logo, **não houve validação nativa em Termux/Android**.
++
++## 2. ORCHESTRATOR — coordenação analítica
++
++Novo pacote `investai_orchestrator`:
++
++- `AnalysisOrchestrator` recebe `DataService`, estratégias QUANT e adaptadores BRAIN opcionais (RAG e Advisor).
++- Executa uma rodada com até 100 símbolos, validando identificadores, timeframe, quantidade máxima de barras e fuso de `end_time`.
++- Confere tipo das barras, símbolo, timeframe, ordem cronológica e ausência de timestamps duplicados.
++- Isola falhas por ativo, estratégia e adaptador; um ativo defeituoso não invalida resultados válidos dos demais.
++- Produz `OrchestrationReport`, análises por ativo e eventos estruturados por estágio, inclusive falhas e status parcial.
++- Faz sinais e backtests por estratégia e consulta RAG/Advisor quando fornecidos.
++
++**Fronteira de segurança:** esta camada é analítica. Ela registra explicitamente `risk_status=NOT_ASSESSED`, `RISK_PRECHECK=NOT_RUN`, `execution=DISABLED` e `financial_orders_sent=False`. Não chama o Risk Gate, não autoriza operações e não acessa abertura de posições ou APIs de corretoras. O teste de integração usa provider sintético, não cotações de mercado ao vivo.
++
++## 3. KNOWLEDGE — procedência e governança documental
++
++A `KnowledgeBase` existente foi estendida de forma aditiva e retrocompatível:
++
++- Hash SHA-256 do conteúdo original por documento.
++- Metadados controlados: tipo de fonte, data de publicação, intervalo de validade, trust tier editorial, idioma, tags e campos extras JSON limitados.
++- Datas ISO-8601 exigem timezone; intervalos inválidos são rejeitados.
++- Deduplicação opcional por hash, com transação `BEGIN IMMEDIATE` para serializar a decisão concorrente.
++- Ciclo de vida `CURRENT`, `SUPERSEDED` e `RETRACTED`, com motivo de retirada e substituição.
++- Busca padrão considera apenas documentos atuais e temporalmente válidos; inclusão de material fora de validade exige seleção explícita de status.
++- Migração aditiva/backfill dos documentos preexistentes e citações RAG com hash e metadados de procedência.
++- `ResearchIndexer` aceita os novos metadados ao indexar texto, arquivo ou diretório.
++
++**Limites de confiança:** `trust_tier` é uma classificação declarada pelo catalogador, não verificação independente da autoridade da fonte. A camada não faz pesquisa web, não valida DOI, não confirma autoria e não prova que o conteúdo é verdadeiro. O RAG atual continua extrativo/determinístico; não há embeddings nem LLM nesta etapa.
++
++## 4. STRATEGY LAB — catálogo e experimentos
++
++Novo `investai_quant.StrategyLab`:
++
++- Catálogo persistente de candidatos para famílias built-in allowlisted (`ma_cross`, `rsi_reversion`, `vol_breakout`), sem import dinâmico de classes arbitrárias.
++- Validação de parâmetros pela factory da própria estratégia.
++- Registro idempotente por hash canônico da família e parâmetros.
++- Geração de grades cartesianas com limite explícito de candidatos.
++- Validação de séries homogêneas por símbolo/timeframe/classe e ordenação temporal estrita.
++- Hash do dataset, hash da configuração e hash do protocolo (walk-forward, custos, caixa inicial e gates de pesquisa).
++- Avaliação com o walk-forward existente e persistência transacional dos relatórios, métricas OOS, avisos e status.
++- Idempotência concorrente no registro de candidatos e na criação de experimentos.
++- Comparação permitida somente entre experimentos do mesmo símbolo, timeframe, dataset e protocolo/custos.
++- Gates heurísticos `INSUFFICIENT_EVIDENCE`, `REJECTED_BY_HEURISTIC` e `REVIEW_REQUIRED`.
++
++**Limites estatísticos:** `REVIEW_REQUIRED` não significa estratégia aprovada ou lucrativa. O laboratório não faz nested/purged/embargoed cross-validation, não corrige formalmente múltiplos testes/data snooping, não faz validação independente e não promove candidatos automaticamente. O estado de candidato permanece `RESEARCH_ONLY`; não há ligação com execução ou corretora.
++
++## 5. Testes relevantes
++
++Além da suíte integral:
++
++- Integração DATA → QUANT → BRAIN com dois ativos sintéticos, sinais, backtests, RAG, Advisor e estados explícitos de risco/execução.
++- Isolamento de falha de provider por ativo, falha individual de estratégia, RAG e Advisor.
++- Contratos de barras: tipo incorreto, símbolo/timeframe divergente, ordenação e duplicidade.
++- Migração/backfill da KnowledgeBase, hash, datas, filtros de validade, superseding/retraction e citações com proveniência.
++- Deduplicação concorrente e persistência idempotente de candidatos/experimentos.
++- Comparação bloqueada entre datasets ou protocolos incompatíveis.
++- Verificação AST para impedir import/call de caminhos de execução no ORCHESTRATOR.
++
++## 6. Arquivos e compatibilidade
++
++- Nova pasta `investai_orchestrator/`.
++- Novo módulo `investai_quant/lab.py` e exports públicos em `investai_quant/__init__.py`.
++- Extensão de `investai_brain/knowledge.py` e metadados/citações, mantendo API anterior.
++- Atualização de testes, documentação, changelog, configuração de cobertura e scripts de qualidade.
++- Versão do projeto: `0.5.0`.
++- O pacote 0.4.0 original foi preservado; o trabalho foi feito em cópia separada.
++
++## 7. Pendências explícitas
++
++1. Integrar limites multidimensionais do RISK transacionalmente à abertura de posições, sem permitir bypass do preflight e sem quebrar o Risk Gate legado.
++2. Conectar o ORCHESTRATOR a uma avaliação de risco segura e versionada; até lá, `NOT_ASSESSED` é obrigatório.
++3. Adicionar nested/purged/embargoed validation, correção de múltiplos testes e análise de data snooping no Strategy Lab.
++4. Melhorar o conhecimento com verificadores externos de fonte, ingestão de pesquisa auditável, embeddings avaliados e proteção específica contra prompt injection quando houver LLM.
++5. Executar suíte e testes operacionais no Android/Termux real.
++6. Prosseguir com os testes P0 de crash/restart no fechamento simulado e reconciliação do estado legado.
++
++## 8. Segurança e governança
++
++Nenhuma credencial de corretora foi adicionada. Nenhuma ordem real é enviada, preparada ou autorizada. O projeto permanece `SIMULATION` / advisory-only. Não houve push, commit, merge ou alteração remota no GitHub; a branch `main` permanece fora desta entrega.
++
++Esta versão entrega integralmente o escopo de código e testes definido para a etapa 0.5.0, dentro das fronteiras e limitações acima. Isso não declara concluído o roadmap geral do INVEST AI nem comprova rentabilidade, qualidade de dados ao vivo ou compatibilidade nativa com Android.
+diff --git a/TEST_RESULTS.txt b/TEST_RESULTS.txt
+index 05c14fe..5891ba8 100644
+--- a/TEST_RESULTS.txt
++++ b/TEST_RESULTS.txt
+@@ -1,63 +1,67 @@
+-INVEST AI — VALIDACAO CONSOLIDADA 0.4.0
++INVEST AI — VALIDACAO CONSOLIDADA 0.5.0
+ Data: 2026-12-25
+-Ambiente: Linux x86_64 | Python 3.13.5 | SQLite 3.46.1 | pytest 9.0.2
++Ambiente: Linux x86_64 | Python 3.13.5 | SQLite 3.46.1 | pytest 9.0.2 | coverage.py 7.13.3
+ 
+-SUITE COMPLETA
+-Comando: bash scripts/run_quality.sh
+-Resultado: 667 passed, 984 subtests passed
+-Tempo na execucao registrada: 5.91s
+-Avisos ResourceWarning: nenhum registrado.
+-
+-COMPILACAO
+-Comando: python -m compileall -q core config markets simulation tests investai_core investai_data investai_quant investai_risk investai_brain tests_integration
+-Resultado: aprovado.
++SUITE COMPLETA FINAL
++Comando: bash scripts/run_quality.sh --coverage
++Resultado: 705 passed, 1012 subtests passed
++Tempo registrado: 15.94s
++Compilacao compileall: aprovada.
++ResourceWarning: nenhum registrado.
+ 
+-COBERTURA DOS CINCO PACOTES MODULARES
++COBERTURA
+ Comando: bash scripts/run_quality.sh --coverage
+-Resultado: 667 passed, 984 subtests passed
+-Instrucoes medidas: 3.711 | nao cobertas: 284
+-Ramificacoes medidas: 1.350 | parcialmente cobertas: 201
+-Cobertura total reportada pelo coverage.py: 90.1%
+-Pacotes incluidos: investai_core, investai_data, investai_quant, investai_risk, investai_brain.
+-Observacao: a cobertura nao inclui o nucleo legado core/simulation/markets.
+-
+-SMOKE TESTS LEGADOS
+-- tests/test_market.py: aprovado; execucao desativada
+-- tests/test_risk.py: aprovado; execucao financeira desativada
+-- tests/test_risk_advanced.py: aprovado; execucao real desativada
+-- tests/test_strategy_lab.py: aprovado; execucao real desativada
+-
+-VALIDADOR DE AMBIENTE
++Pacotes medidos: investai_core, investai_data, investai_quant, investai_risk, investai_brain, investai_orchestrator.
++Instrucoes medidas: 4.292 | nao cobertas: 300.
++Ramificacoes medidas: 1.542 | parcialmente cobertas: 211.
++Cobertura total reportada: 91.0%.
++14 arquivos foram omitidos da tabela por cobertura completa (skip_covered).
++A cobertura nao inclui o nucleo legado core/, simulation/ e markets/.
++
++TESTES FOCALIZADOS DAS TRES CAMADAS
++Comando: pytest -q investai_quant/tests/test_lab.py investai_orchestrator/tests/test_engine.py investai_brain/tests/test_knowledge_rag.py
++Resultado: 62 passed, 42 subtests passed em 1.69s.
++
++VALIDADOR DE AMBIENTE TERMUX
+ Comando: bash scripts/termux_validate.sh
+-Resultado: 667 testes + 984 subtestes aprovados. Ambiente reportado: Linux x86_64, PREFIX nao detectado. Nao e teste Termux/Android.
+-
+-NOVAS AREAS DA ETAPA 0.3.0
+-- Ingestao incremental com checkpoint persistente por source/symbol/timeframe.
+-- Persistencia de candles + checkpoint em transacao SQLite unica.
+-- Retry exponencial limitado, jitter e classificacao de falhas transientes/permanentes.
+-- Rate-limit local configuravel e protegido contra corrida entre threads da mesma instancia.
+-- Repeticao idempotente via UPSERT e checkpoint monotonicamente crescente.
+-- Testes de rollback atomico, concorrencia, retry exhaustion, HTTP 400 sem retry e rate-limit.
+-- Backtest multiativo com caixa compartilhado e alocacao deterministica.
+-- Limite por posicao, teto de exposicao bruta, limite de quantidade de posicoes e LONG/SHORT colateral 1:1.
+-- Stops, gaps, encerramento no ultimo candle de cada ativo, custos em ambos os lados e rejeicao de sinais numericamente invalidos.
+-- Teste integrado DATA incremental -> SQLite -> QUANT multiativo.
+-- Fuzz determinístico com seed fixa: 750 linhas OHLCV adversariais validadas sem exceção inesperada.
+-
+-NOVAS AREAS DA ETAPA 0.4.0
+-- Limites de concentracao de carteira por classe de ativo, setor, moeda e fator.
+-- Metadados explicitos por simbolo, normalizacao de simbolos/grupos e configuracoes imutaveis.
+-- Exposicao por classe/setor/moeda como percentual do notional bruto; fatores como notional * abs(beta) / notional total.
+-- Posicao pendente incluida; metadados ausentes ou grupos sem limite configurado geram bloqueio no pre-flight.
+-- Testes para concentracao multi-simbolo, fatores negativos, limites ausentes, metadados invalidos e `require_no_violations`.
+-- Crash/restart: 3 testes subprocess aprovados (migration, ingestao e abertura simulada), com rollback de schema/candles/checkpoint/nonce/caixa/posicao e `integrity_check=ok`.
+-
+-LIMITES DA EVIDENCIA
+-- Execucao reproduzida em Linux/Python 3.13.5, nao no Termux/Android.
+-- Ingestao usa janela sobreposta porque providers atuais nao expoem cursor universal start_time; sem WebSocket/streaming.
+-- Rate-limit e por instancia, nao coordenado entre processos/dispositivos.
+-- Backtest multiativo usa custos uniformes, sem FX, calendario de bolsa, funding/borrow, impacto ou liquidacao. Series assincronas podem enviesar metricas anualizadas.
+-- Limites multidimensionais de RISK continuam read-only/pre-flight; nao estao integrados atomicamente ao SimulationEngine e dependem de metadados fornecidos pelo chamador.
+-- Nenhum teste envia ordem a corretora; negociacao real permanece desativada.
+-- Providers REST dependem de rede e nao foram validados contra servicos externos nesta execucao.
+-- CI GitHub esta configurado, mas nao foi executado no GitHub nesta sessao.
++Resultado: 705 testes + 1012 subtestes aprovados; compileall aprovado.
++Ambiente detectado: Linux x86_64, Python 3.13.5, SQLite 3.46.1.
++Termux PREFIX: nao detectado.
++Interpretacao: o script passou no host Linux. Isto NAO e uma execucao nativa no Android/Termux.
++
++VERIFICACAO DO PACOTE LIMPO
++- `unzip -t INVEST_AI_0_5_0_2026-12-25.zip`: sem erros em dados comprimidos.
++- ZIP extraido em diretorio limpo: compileall aprovado; 705 passed, 1012 subtests passed em 11.59s.
++- Manifesto SHA-256: 211 entradas verificadas na arvore extraida.
++
++VERIFICACAO DO PATCH INCREMENTAL
++- `PATCH_0_5_0.diff` aplicado integralmente sobre copia limpa da base 0.4.0.
++- Manifesto SHA-256: 211 entradas verificadas apos aplicacao.
++- Suite na arvore atualizada pelo patch: 705 passed, 1012 subtests passed em 13.02s.
++- O teste de aplicacao foi local; nenhum commit ou push GitHub foi realizado.
++
++ORCHESTRATOR
++- Teste integrado DATA -> QUANT -> BRAIN com provider sintetico e RAG/Advisor.
++- Isolamento de falha de ativo, estrategia, RAG e Advisor.
++- Validacao de simbolo/timeframe, cronologia, duplicatas e tipo de barra.
++- Checagem AST para impedir dependencias/chamadas do caminho de execucao.
++- Risk Gate explicitamente nao chamado; `risk_status=NOT_ASSESSED`; `execution=DISABLED`.
++
++KNOWLEDGE
++- Hash SHA-256, metadados, validade temporal, ciclo CURRENT/SUPERSEDED/RETRACTED.
++- Deduplicacao idempotente/concorrente e backfill de schema anterior.
++- Busca com filtros de status/validade e RAG com metadados de proveniencia.
++- Trust tier permanece editorial; nao equivale a verificacao independente.
++
++STRATEGY LAB
++- Candidatos built-in allowlisted, validacao de parametros e grade limitada.
++- Hash de dataset, configuracao e protocolo; experimentos walk-forward persistidos.
++- Idempotencia concorrente e comparacao apenas com dataset/protocolo compativeis.
++- Nenhuma promocao automatica; nenhum envio de ordens.
++
++LIMITACOES DE VALIDACAO
++- Provider sintetico na integracao; nenhuma cotacao ao vivo certificada.
++- Sem teste nativo em Termux/Android nesta sessao.
++- RISK multidimensional ainda preflight/read-only; integracao transacional pendente.
++- Sem nested/purged CV ou correcao formal de multiplos testes no Strategy Lab.
++- Sem push, commit ou merge no GitHub.
+diff --git a/docs/ARCHITECTURE_STATUS.md b/docs/ARCHITECTURE_STATUS.md
+index 480be28..e76f27f 100644
+--- a/docs/ARCHITECTURE_STATUS.md
++++ b/docs/ARCHITECTURE_STATUS.md
+@@ -1,52 +1,37 @@
+-# Estado da arquitetura — 25/12/2026 | release local 0.4.0
++# Estado da arquitetura — 25/12/2026 | release local 0.5.0
+ 
+ ## Base avaliada
+ 
+-A entrega de trabalho é uma cópia local consolidada do pacote modular recebido, incluindo `core/`, `simulation/`, `markets/`, os cinco pacotes `investai_*` e suas suítes. Esta cópia não contém metadados Git suficientes para provar um novo commit remoto. Nenhuma alteração foi enviada ou mesclada em `main`.
++A entrega e uma copia local da base 0.4.0, com os novos pacotes e alteracoes 0.5.0. Nenhuma alteracao foi enviada ou mesclada no GitHub; o `main` permanece intacto. O ambiente desta validacao e Linux x86_64, nao Termux/Android.
++
++A suite final da copia 0.5.0 passou com 705 testes e 1.012 subtestes; compileall aprovado e 91,0% de cobertura nos seis pacotes modulares (4.292 instrucoes / 1.542 ramificacoes). O validador Termux tambem passou no host Linux, mas `PREFIX` nao foi detectado; nao houve teste nativo Android.
+ 
+ ## Camadas e capacidade
+ 
+-| Área | Capacidade presente | Fronteira / lacuna ainda aberta |
++| Area | Capacidade presente | Fronteira / lacuna ainda aberta |
+ |---|---|---|
+-| CORE | Configuração SIMULATION-only, contratos, SQLite, WAL, migrações com checksum, transação serializada, backup/restauração verificados, logs, relógio e health registry | Ainda precisa de teste nativo Android, recuperação após encerramento abrupto e política externa de retenção |
+-| DATA | REST público KuCoin/Binance, fonte sintética explícita, CSV local, OHLCV rigoroso, gap/dedup/qualidade, persistência de classe do ativo e adjusted, ingestão incremental com checkpoint transacional, retry limitado, rate-limit por instância e UPSERT idempotente | Ainda sem WebSocket/streaming, cursor histórico universal, rate-limit distribuído, calendário de bolsa, corporate actions, reconciliação de fontes e SLA de provedores |
+-| QUANT | SMA/EMA/RSI/ATR/Bollinger, estratégias MA/RSI/breakout, sinais LONG/SHORT opcionais, backtest LONG/SHORT simplificado, backtest multiativo experimental com caixa compartilhado, limites por posição/exposição bruta, custos, métricas validadas e walk-forward sem sobreposição | Shorts são modelo de colateral 1:1, não derivativos; ainda sem microestrutura, slippage dinâmico, funding/borrow, rebalanceamento por pesos-alvo, custos por classe, otimização robusta e testes estatísticos múltiplos |
+-| RISK | Fachada para o Risk Gate legado, autorização HMAC, sizing ATR/Kelly/volatilidade, risco/exposição agregados, limites consultivos/preflight por símbolo, classe, setor, moeda e fator, log de auditoria encadeado e stress testing determinístico | Não é motor independente de liquidação/derivativos; limites multidimensionais ainda não estão integrados à transação de abertura; falta stress testing mais amplo e cenário de gap extremo multiativo |
+-| BRAIN | Pesquisa/indexação, KB, TF-IDF, RAG extrativo com citações, evidência, aprendizagem EMA, memória, registry de modelos e Advisor determinístico | Sem LLM local/nuvem, embeddings ou agente autônomo; recomendação não é previsão nem prova de edge |
+-| LEGADO | Conta/simulação, regras de risco e motor de posição existentes; Risk Gate endurecido em cópia | Ainda requer regressão em Termux e revisão da interoperabilidade final com todos os pacotes |
+-
+-## Melhorias nesta rodada de continuidade
+-
+-- Auditoria encadeada: serialização JSON estrita, eventos concorrentes serializados por transação e testes de integridade.
+-- Risk Gate: verificação estrutural/HMAC antes da checagem de conta; stops existentes só podem ser apertados; abertura/fechamento rejeitam estouros antes de mutações.
+-- Stress testing: cenários por símbolo ou fallback explícito, PnL LONG/SHORT, perda relativa ao capital e alerta de capital comprometido.
+-- Quant: block bootstrap em blocos circulares com seed reproduzível, percentis, VaR/CVaR empíricos e drawdown máximo por caminho.
+-- Dados: validação de overflow/NaN/inf, timestamp integral, persistência `asset_class` e `adjusted`, migração de schema antigo, importação CSV estrita.
+-- Dados: ingestão incremental com checkpoint por fonte/símbolo/timeframe; candles e checkpoint compartilham transação SQLite; retry apenas para falhas transitórias e rate-limit local configurável; testes de concorrência, rollback, retry e idempotência.
+-- Quant: simulação LONG/SHORT, testes de stops/gaps, sizing direcional, walk-forward sem lacunas/sobreposição, métricas e indicadores com validação numérica.
+-- Quant: backtest multiativo experimental com caixa compartilhado, alocação determinística, limites por posição/exposição bruta/quantidade de posições e suporte a séries com timestamps assíncronos (com aviso sobre métricas anualizadas).
+-- Risco: risco pendente incorporado ao preflight, fallback de risco por stop para posições existentes, serialização de abertura e transações de migração.
+-- BRAIN: entradas de pesquisa/evidência/memória com validação estrita, aprendizado idempotente e advisor que rejeita indicadores/símbolos malformados.
+-- CORE/integração: fechamento explícito de conexões, corrida de migração coberta, backup/restore SQLite com verificação de integridade, e script/CI de qualidade adicionados.
+-- P0: testes subprocess de encerramento abrupto durante migration, transação de ingestão e abertura simulada; DDL/candles/checkpoint, nonce, caixa e posição não confirmados são revertidos e `integrity_check` permanece `ok`.
+-- DATA: fuzz determinístico de 750 linhas OHLCV adversariais sem exceções inesperadas.
+-
+-## Estado de validação
+-
+-A suíte integral final registrou **667 testes + 984 subtestes aprovados**, sem `ResourceWarning`. `compileall`, `bash scripts/run_quality.sh`, `bash scripts/termux_validate.sh` (executado em Linux, não Android) e quatro smoke tests legados também passaram. Cobertura total dos cinco pacotes modulares: **90,1%** (3.711 instruções e 1.350 ramificações medidas). A cobertura não inclui `core/`, `simulation/` e `markets/`. Ambiente: Linux, Python 3.13.5, pytest 9.0.2. Evidência detalhada em `TEST_RESULTS.txt` e `RELATORIO_PROGRESSO_INTEGRAL.md`.
+-
+-Ambiente de desenvolvimento usado nas rodadas anteriores: Linux, Python 3.13.5, pytest. **Não é validação no Termux** e não prova disponibilidade atual das APIs públicas.
+-
+-## Marco 0.3.0 — 25/12/2026
+-
+-- DATA: `IncrementalIngestor` persiste checkpoints por fonte/símbolo/timeframe; candles e checkpoint são atômicos. Retry/backoff trata apenas erros transitórios e o rate-limit é local à instância.
+-- QUANT: `PortfolioBacktester` simula vários ativos com caixa compartilhado, alocação determinística, limite por posição, teto de exposição bruta, stops e SHORT colateralizado 1:1.
+-- Validação reproduzida no marco 0.3.0: 650 testes + 230 subtestes; cobertura total `coverage.py` de 90,3% nos cinco pacotes modulares.
+-- Ainda não é validação Termux. Backtest multiativo é experimental; métricas anualizadas podem sofrer viés com timestamps assíncronos.
+-
+-## Marco 0.4.0 — 25/12/2026
+-
+-- RISK: pré-flight de concentração por classe de ativo, setor, moeda e fator; metadados explícitos por símbolo, limites imutáveis, inclusão da posição pendente e fail-closed para metadados exigidos ausentes.
+-- Definição: classe/setor/moeda usam percentual do notional bruto; fator usa `notional * abs(beta)` dividido pelo notional bruto.
+-- Fronteira: ainda é read-only/pre-flight; não está acoplado à transação de abertura do `SimulationEngine`.
+-- Validação final 0.4.0: 667 testes + 984 subtestes; cobertura total 90,1% nos cinco pacotes modulares.
++| CORE | Configuracao SIMULATION-only, contratos, SQLite, WAL, migrations com checksum, backup/restauracao verificados, logs, relogio e health registry | Teste nativo Android, reconciliacao apos crash e politica externa de retencao |
++| DATA | REST publico KuCoin/Binance, CSV local, fonte sintetica explicitamente marcada, OHLCV rigoroso, gap/dedup/qualidade, cache e ingestao incremental com checkpoint transacional/retry | Sem WebSocket, cursor historico universal, rate-limit distribuido, calendarios, corporate actions ou reconciliacao multi-provider |
++| QUANT | Indicadores, estrategias built-in, backtest LONG/SHORT simplificado e multiativo, custos, metricas, walk-forward, bootstrap e Strategy Lab persistente (candidatos, grids, dataset/config hash, experimentos OOS, comparacao) | Sem nested/purged CV, ajuste por multiplos testes, microestrutura, funding/borrow, rebalanceamento por pesos-alvo ou validacao independente de candidato |
++| RISK | Risk Gate legado endurecido, autorizacao HMAC, sizing, exposicao, limites consultivos por classe/setor/moeda/fator, auditoria e stress | Limites multidimensionais continuam pre-flight read-only; nao estao integrados atomicamente no SimulationEngine; falta stress de liquidez/contraparte |
++| BRAIN | KB com hash/procedencia, trust tier editorial, validade temporal e lifecycle, TF-IDF, RAG citavel, evidence ledger, aprendizado, memoria, registry e advisor | Trust tier nao e verificado automaticamente; sem LLM/embeddings; sem pesquisa web automatizada; nao autoriza nem decide execucao |
++| ORCHESTRATOR | Novo pipeline DATA→QUANT→BRAIN com validacao de barras, isolamento de falhas por ativo/estrategia, eventos estruturados e relatorio serializavel | `RISK_PRECHECK=NOT_RUN`; nao faz autorizacao nem abertura simulada; execucao desativada |
++| LEGADO | `core/`, `simulation/`, `markets/` preservados; testes de regressao e Risk Gate | Ainda requer validacao Termux e teste de crash em fechamento/reconciliacao de estado |
++
++## Entregas 0.5.0
++
++- ORCHESTRATOR: pipeline isolado por ativo, validacao de simbolo/timeframe/cronologia e capturas de erro por etapa; `execution=DISABLED`, `financial_orders_sent=False`.
++- KNOWLEDGE: SHA-256 do texto original, deduplicacao atomica opcional, metadados de origem/validade, ciclo CURRENT/SUPERSEDED/RETRACTED, backfill dos bancos anteriores e citacoes RAG com hash/procedencia.
++- STRATEGY LAB: factories allowlisted, validacao de parametros, grade com limite de cardinalidade, walk-forward, hashes, experimentos persistidos, idempotencia e comparacao de resultados apenas no mesmo dataset.
++- Gates do laboratorio nunca promovem automaticamente: candidato continua `RESEARCH_ONLY`; resultado mais favoravel e `REVIEW_REQUIRED`, sujeito a revisao externa e vies de multiplos testes.
++
++## Seguranca e limites
++
++- Modo permanece SIMULATION/advisory-only; nenhuma credencial de corretora ou ordem real.
++- O ORCHESTRATOR nao chama o Risk Gate. O campo `NOT_ASSESSED` e intencional e impede interpretar um sinal como aprovado.
++- Os metadados de confianca documental sao declaracoes editoriais, nao prova de autoridade.
++- O Strategy Lab nao e otimizador autonomo e nao controla totalmente data snooping/multiple testing.
++- A coleta com provider sintetico e explicitamente simulada; nao deve ser confundida com cotacao real.
++- A validacao Linux nao prova compatibilidade de runtime com Termux/Android.
++
++Consulte `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_5.md` e `docs/ROADMAP.md` para evidencias e lacunas.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 19a05c9..9916ae4 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -24,6 +24,9 @@ O roadmap amplia a plataforma por evidência e prioridade de risco. Não signifi
+ 
+ ## P2 — Quant e pesquisa quantitativa
+ 
++- [x] Strategy Lab inicial com candidatos built-in allowlisted, validacao de parametros, grades limitadas, walk-forward persistido, hash de dataset/configuracao e comparacao condicionada a dataset identico.
++- [ ] Nested/purged/embargoed CV e controle formal de multiplo teste/data snooping antes de qualquer selecao de estrategia.
++
+ - [x] Backtest multiativo experimental com caixa compartilhado, exposição concorrente, limites por posição, teto de exposição bruta agregada, SHORT 1:1 e custos uniformes.
+ - [ ] Rebalanceamento por pesos-alvo, custos por classe/venue, conversão FX, funding/borrow e calendário de sessão.
+ - Modelos de execução por classe de ativo; spread, profundidade, impacto, borrow, funding e taxas específicas.
+diff --git a/investai_brain/README.md b/investai_brain/README.md
+index 3f13826..39ed579 100644
+--- a/investai_brain/README.md
++++ b/investai_brain/README.md
+@@ -1,23 +1,25 @@
+ # INVEST AI BRAIN — pesquisa e apoio consultivo
+ 
+-Camada consultiva determinística, sem capacidade de autorização ou execução.
++Camada consultiva deterministica, sem capacidade de autorizacao ou execucao.
+ 
+-| Módulo | Função |
++| Modulo | Funcao |
+ |---|---|
+-| `knowledge.py` / `research.py` | Base de conhecimento, chunks e indexação `.md`/`.txt` |
+-| `rag.py` | Recuperação extrativa com citações; sem evidência, retorna estado explícito |
+-| `evidence.py` | Registro de hipótese, fonte, confiança e avaliação posterior |
++| `knowledge.py` / `research.py` | Base documental com chunks, SHA-256, deduplicacao opcional, metadados de procedencia e validade temporal |
++| `rag.py` | Recuperacao extrativa com citacoes que incluem hash/procedencia; sem evidencia, retorna estado explicito |
++| `evidence.py` | Registro de hipotese, fonte, confianca e avaliacao posterior |
+ | `learning.py` | Aprendizado EMA de qualidade, com eventos idempotentes |
+-| `memory.py` | Memória episódica com decaimento e relógio injetável |
++| `memory.py` | Memoria episodica com decaimento e relogio injetavel |
+ | `model_management.py` | Registry e ciclo de vida de modelos |
+-| `advisor.py` | Parecer consultivo com racional, confiança, validação de símbolos/indicadores |
+-| `guardrail.py` | Auditoria AST que impede dependências de execução/risco proibidas |
++| `advisor.py` | Parecer consultivo com racional, confianca, validacao de simbolos/indicadores |
++| `guardrail.py` | Auditoria AST que impede dependencias de execucao/risco proibidas |
+ 
+-## Limites
++## Governanca do conhecimento
++
++`KnowledgeBase.add_document(..., metadata=...)` aceita `source_type`, `published_at`, `effective_from`, `effective_until`, `trust_tier`, `language`, `tags` e `extra`. Datas exigem fuso horario. `trust_tier` e um rotulo editorial (`UNVERIFIED`, `LOW`, `MEDIUM`, `HIGH`), nao uma pontuacao nem verificacao automatica de confiabilidade. A busca padrao consulta apenas documentos `CURRENT` dentro da janela de validade. Documentos podem ser superseded ou retracted; RAG deixa de recupera-los por padrao. SHA-256 identifica o conteudo bruto, e `deduplicate=True` faz verificacao/insercao sob `BEGIN IMMEDIATE`.
+ 
+-Não há LLM local ou em nuvem integrado. Busca é TF-IDF/cosseno e RAG extrativo; `recommend()` é estatístico, não previsão nem otimização robusta. A camada não emite ordens nem modifica limites.
++## Limites
+ 
+-## Testes
++Nao ha LLM local ou em nuvem integrado. Busca e TF-IDF/cosseno e RAG extrativo; `recommend()` e estatistico, nao previsao nem otimizacao robusta. A camada nao emite ordens nem modifica limites.
+ 
+ ```bash
+ python -m pytest investai_brain/tests -q
+diff --git a/investai_brain/__init__.py b/investai_brain/__init__.py
+index 109f900..d0b3435 100644
+--- a/investai_brain/__init__.py
++++ b/investai_brain/__init__.py
+@@ -35,7 +35,7 @@ from investai_brain.model_management import ModelCard, ModelRegistry
+ from investai_brain.rag import GroundedAnswer, RAGPipeline, Retrieval
+ from investai_brain.research import ResearchIndexer
+ 
+-__version__ = "0.1.0"
++__version__ = "0.2.0"
+ 
+ __all__ = [
+     "Advisory",
+diff --git a/investai_brain/knowledge.py b/investai_brain/knowledge.py
+index 552810b..88fd29c 100644
+--- a/investai_brain/knowledge.py
++++ b/investai_brain/knowledge.py
+@@ -1,15 +1,21 @@
+-"""Base de conhecimento local: documentos, chunks e busca TF-IDF.
++"""Base de conhecimento com procedencia, ciclo de vida e busca TF-IDF.
+ 
+-- Persistencia SQLite propria (arquivo proprio, ex. <home>/brain.db);
+-  NUNCA escreve em bancos de risco/execucao.
+-- Busca TF-IDF com cosseno, calculada ao vivo (corpo pequeno); sem
+-  dependencias externas.
+-- Chunking por paragrafo com limite de tamanho (sem inventar texto).
++A camada preserva o mecanismo deterministico existente e acrescenta:
++- hash SHA-256 do conteudo original e deduplicacao opcional;
++- metadados de proveniencia/validade informados explicitamente;
++- ciclo de vida CURRENT -> SUPERSEDED/RETRACTED;
++- busca temporal que omite fontes expiradas e documentos retirados.
++
++Trust tier e rotulo de catalogacao, nao uma verificacao automatica da fonte.
++O modulo nao baixa fontes nem presume veracidade do material indexado.
+ """
+ 
++import hashlib
++import json
+ import math
+ import re
+ from collections import Counter
++from collections.abc import Mapping
+ from dataclasses import dataclass
+ from datetime import datetime, timezone
+ 
+@@ -18,18 +24,22 @@ from investai_core.ids import new_id
+ from investai_core.storage import Database
+ 
+ _TOKEN_RE = re.compile(r"[a-z0-9]+")
++_METADATA_KEYS = {
++    "source_type", "published_at", "effective_from", "effective_until",
++    "trust_tier", "language", "tags", "extra",
++}
++_TRUST_TIERS = {"UNVERIFIED", "LOW", "MEDIUM", "HIGH"}
++_LIFECYCLE = {"CURRENT", "SUPERSEDED", "RETRACTED"}
+ 
+ STOPWORDS = frozenset(
+     {
+-        # portugues
+         "de", "a", "o", "e", "que", "do", "da", "em", "um", "uma",
+         "para", "com", "na", "no", "se", "por", "mais", "os", "as",
+-        "dos", "das", "ao", "ao", "ele", "ela", "mas", "ou", "se",
+-        # ingles
+-        "the", "and", "for", "with", "that", "this", "from", "are",
+-        "was", "were", "been", "have", "has", "had", "not", "you",
+-        "all", "can", "her", "his", "its", "our", "their", "will",
+-        "into", "than", "then", "when", "what", "which", "who",
++        "dos", "das", "ao", "ele", "ela", "mas", "ou", "the", "and",
++        "for", "with", "that", "this", "from", "are", "was", "were",
++        "been", "have", "has", "had", "not", "you", "all", "can", "her",
++        "his", "its", "our", "their", "will", "into", "than", "then",
++        "when", "what", "which", "who",
+     }
+ )
+ 
+@@ -42,6 +52,15 @@ class Document:
+     kind: str
+     created_at: str
+     chunk_count: int = 0
++    content_hash: str = ""
++    status: str = "CURRENT"
++    source_type: str = "UNSPECIFIED"
++    published_at: str | None = None
++    effective_from: str | None = None
++    effective_until: str | None = None
++    trust_tier: str = "UNVERIFIED"
++    language: str = "und"
++    tags: tuple = ()
+ 
+ 
+ @dataclass(frozen=True)
+@@ -57,8 +76,7 @@ def tokenize(text: str) -> list:
+     if not isinstance(text, str):
+         raise ValidationError("Texto para tokenizacao deve ser string")
+     return [
+-        token
+-        for token in _TOKEN_RE.findall(text.lower())
++        token for token in _TOKEN_RE.findall(text.lower())
+         if token not in STOPWORDS and len(token) > 1
+     ]
+ 
+@@ -71,8 +89,7 @@ def chunk_text(text: str, max_chars: int = 600) -> list:
+             or max_chars < 1):
+         raise ValueError("max_chars deve ser inteiro >= 1")
+     paragraphs = [
+-        block.strip()
+-        for block in re.split(r"\n\s*\n", text)
++        block.strip() for block in re.split(r"\n\s*\n", text)
+         if block.strip()
+     ]
+     chunks = []
+@@ -83,7 +100,6 @@ def chunk_text(text: str, max_chars: int = 600) -> list:
+         start = 0
+         while start < len(paragraph):
+             end = min(start + max_chars, len(paragraph))
+-            # corta no ultimo espaco quando possivel
+             if end < len(paragraph):
+                 space = paragraph.rfind(" ", start, end)
+                 if space > start:
+@@ -95,8 +111,82 @@ def chunk_text(text: str, max_chars: int = 600) -> list:
+     return chunks or ([text.strip()] if text.strip() else [])
+ 
+ 
++def _aware_iso(value, name: str) -> str | None:
++    if value is None:
++        return None
++    if not isinstance(value, str) or not value.strip():
++        raise ValidationError(f"{name} deve ser ISO-8601 com fuso ou None")
++    try:
++        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
++    except ValueError:
++        raise ValidationError(f"{name} nao e uma data ISO-8601 valida") from None
++    if parsed.tzinfo is None or parsed.utcoffset() is None:
++        raise ValidationError(f"{name} deve incluir fuso horario")
++    return parsed.astimezone(timezone.utc).isoformat()
++
++
++def _normalize_metadata(metadata: dict | None) -> dict:
++    if metadata is None:
++        metadata = {}
++    if not isinstance(metadata, Mapping):
++        raise ValidationError("metadata deve ser um mapeamento")
++    unknown = set(metadata) - _METADATA_KEYS
++    if unknown:
++        raise ValidationError(f"Metadados desconhecidos: {sorted(unknown)}")
++
++    source_type = metadata.get("source_type", "UNSPECIFIED")
++    language = metadata.get("language", "und")
++    trust_tier = metadata.get("trust_tier", "UNVERIFIED")
++    for name, value, limit in (
++        ("source_type", source_type, 64),
++        ("language", language, 24),
++        ("trust_tier", trust_tier, 16),
++    ):
++        if (not isinstance(value, str) or not value.strip()
++                or len(value.strip()) > limit):
++            raise ValidationError(f"{name} deve ser texto nao-vazio de ate {limit} caracteres")
++    trust_tier = trust_tier.strip().upper()
++    if trust_tier not in _TRUST_TIERS:
++        raise ValidationError(f"trust_tier deve ser um de {sorted(_TRUST_TIERS)}")
++
++    tags = metadata.get("tags", ())
++    if (not isinstance(tags, (list, tuple)) or len(tags) > 50
++            or any(not isinstance(tag, str) or not tag.strip() or len(tag) > 64
++                   for tag in tags)):
++        raise ValidationError("tags deve ser lista/tupla de ate 50 textos validos")
++    normalized_tags = tuple(dict.fromkeys(tag.strip() for tag in tags))
++
++    extra = metadata.get("extra", {})
++    if not isinstance(extra, Mapping):
++        raise ValidationError("extra deve ser um mapeamento JSON")
++    try:
++        extra_json = json.dumps(dict(extra), ensure_ascii=False, sort_keys=True)
++    except (TypeError, ValueError):
++        raise ValidationError("extra deve conter apenas dados JSON") from None
++    if len(extra_json.encode("utf-8")) > 32_768:
++        raise ValidationError("extra excede 32 KiB")
++
++    published_at = _aware_iso(metadata.get("published_at"), "published_at")
++    effective_from = _aware_iso(metadata.get("effective_from"), "effective_from")
++    effective_until = _aware_iso(metadata.get("effective_until"), "effective_until")
++    if (effective_from and effective_until
++            and effective_until <= effective_from):
++        raise ValidationError("effective_until deve ser posterior a effective_from")
++
++    return {
++        "source_type": source_type.strip().upper(),
++        "published_at": published_at,
++        "effective_from": effective_from,
++        "effective_until": effective_until,
++        "trust_tier": trust_tier,
++        "language": language.strip().lower(),
++        "tags_json": json.dumps(normalized_tags, ensure_ascii=False),
++        "extra_json": extra_json,
++    }
++
++
+ class KnowledgeBase:
+-    """Armaziona documentos e recupera por relevancia TF-IDF."""
++    """Armazena documentos e recupera por relevancia TF-IDF e validade."""
+ 
+     def __init__(self, database: Database):
+         self.db = database
+@@ -106,37 +196,88 @@ class KnowledgeBase:
+         with self.db.connect() as con:
+             con.execute(
+                 "CREATE TABLE IF NOT EXISTS kb_documents ("
+-                "id TEXT PRIMARY KEY,"
+-                "title TEXT NOT NULL,"
+-                "source TEXT NOT NULL,"
+-                "kind TEXT NOT NULL,"
+-                "created_at TEXT NOT NULL)"
++                "id TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT NOT NULL, "
++                "kind TEXT NOT NULL, created_at TEXT NOT NULL)"
+             )
+             con.execute(
+                 "CREATE TABLE IF NOT EXISTS kb_chunks ("
+-                "id TEXT PRIMARY KEY,"
+-                "doc_id TEXT NOT NULL,"
+-                "position INTEGER NOT NULL,"
+-                "text TEXT NOT NULL,"
+-                "FOREIGN KEY(doc_id) REFERENCES kb_documents(id))"
++                "id TEXT PRIMARY KEY, doc_id TEXT NOT NULL, position INTEGER NOT NULL, "
++                "text TEXT NOT NULL, FOREIGN KEY(doc_id) REFERENCES kb_documents(id) "
++                "ON DELETE CASCADE)"
+             )
+             con.execute(
+                 "CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc "
+                 "ON kb_chunks (doc_id, position)"
+             )
++            con.execute(
++                "CREATE TABLE IF NOT EXISTS kb_document_metadata ("
++                "doc_id TEXT PRIMARY KEY, content_hash TEXT NOT NULL, "
++                "status TEXT NOT NULL DEFAULT 'CURRENT' "
++                "CHECK(status IN ('CURRENT','SUPERSEDED','RETRACTED')), "
++                "source_type TEXT NOT NULL DEFAULT 'UNSPECIFIED', "
++                "published_at TEXT, effective_from TEXT, effective_until TEXT, "
++                "trust_tier TEXT NOT NULL DEFAULT 'UNVERIFIED', language TEXT NOT NULL DEFAULT 'und', "
++                "tags_json TEXT NOT NULL DEFAULT '[]', extra_json TEXT NOT NULL DEFAULT '{}', "
++                "superseded_by TEXT, retraction_reason TEXT, "
++                "FOREIGN KEY(doc_id) REFERENCES kb_documents(id) ON DELETE CASCADE)"
++            )
++            con.execute(
++                "CREATE INDEX IF NOT EXISTS idx_kb_meta_status_hash "
++                "ON kb_document_metadata (status, content_hash)"
++            )
++            # Backfill idempotente para bancos criados antes desta versao.
++            missing = con.execute(
++                "SELECT d.id FROM kb_documents d LEFT JOIN kb_document_metadata m "
++                "ON m.doc_id=d.id WHERE m.doc_id IS NULL"
++            ).fetchall()
++            for row in missing:
++                chunks = con.execute(
++                    "SELECT text FROM kb_chunks WHERE doc_id=? ORDER BY position",
++                    (row["id"],),
++                ).fetchall()
++                raw = "\n\n".join(item["text"] for item in chunks)
++                digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
++                con.execute(
++                    "INSERT INTO kb_document_metadata (doc_id,content_hash) VALUES (?,?)",
++                    (row["id"], digest),
++                )
++
++    @staticmethod
++    def content_digest(text: str) -> str:
++        return hashlib.sha256(text.encode("utf-8")).hexdigest()
++
++    def find_duplicate(self, text: str, *, current_only: bool = True) -> Document | None:
++        if not isinstance(text, str) or not text.strip():
++            raise ValidationError("Texto de deduplicacao vazio ou invalido")
++        digest = self.content_digest(text)
++        sql = (
++            "SELECT d.id FROM kb_documents d JOIN kb_document_metadata m "
++            "ON m.doc_id=d.id WHERE m.content_hash=?"
++        )
++        params: list = [digest]
++        if current_only:
++            sql += " AND m.status='CURRENT'"
++        sql += " ORDER BY d.created_at LIMIT 1"
++        with self.db.connect() as con:
++            row = con.execute(sql, params).fetchone()
++        return self.document(row["id"]) if row else None
+ 
+     def add_document(self, title: str, source: str, text: str,
+-                     kind: str = "note") -> str:
+-        """Adiciona documento e retorna o id (com limites de entrada)."""
+-        for name, value in (("title", title), ("source", source),
+-                            ("kind", kind)):
++                     kind: str = "note", *, metadata: dict | None = None,
++                     deduplicate: bool = False) -> str:
++        """Adiciona documento com hash/procedencia; deduplicacao e opcional."""
++        for name, value in (("title", title), ("source", source), ("kind", kind)):
+             if not isinstance(value, str) or not value.strip():
+                 raise ValidationError(f"Documento sem {name}")
+         if not isinstance(text, str) or not text.strip():
+             raise ValidationError("Documento sem texto")
+         if len(text) > 2_000_000:
+             raise ValidationError("Documento excede o limite de 2 MB de texto")
++        if not isinstance(deduplicate, bool):
++            raise ValidationError("deduplicate deve ser booleano")
+ 
++        normalized = _normalize_metadata(metadata)
++        digest = self.content_digest(text)
+         doc_id = new_id("doc")
+         pieces = chunk_text(text)
+         if len(pieces) > 10_000:
+@@ -146,100 +287,195 @@ class KnowledgeBase:
+         created = datetime.now(timezone.utc).isoformat()
+ 
+         with self.db.connect() as con:
++            if deduplicate:
++                # Serializa a verificacao + insercao para evitar duplicatas em
++                # chamadas concorrentes do mesmo banco SQLite.
++                con.execute("BEGIN IMMEDIATE")
++                existing = con.execute(
++                    "SELECT d.id FROM kb_documents d JOIN kb_document_metadata m "
++                    "ON m.doc_id=d.id WHERE m.content_hash=? AND m.status='CURRENT' "
++                    "ORDER BY d.created_at LIMIT 1", (digest,)
++                ).fetchone()
++                if existing is not None:
++                    return existing["id"]
+             con.execute(
+-                "INSERT INTO kb_documents "
+-                "(id, title, source, kind, created_at) "
+-                "VALUES (?, ?, ?, ?, ?)",
+-                (doc_id, title, source, kind, created),
++                "INSERT INTO kb_documents (id,title,source,kind,created_at) VALUES (?,?,?,?,?)",
++                (doc_id, title.strip(), source.strip(), kind.strip(), created),
+             )
+             con.executemany(
+-                "INSERT INTO kb_chunks (id, doc_id, position, text) "
+-                "VALUES (?, ?, ?, ?)",
+-                [
+-                    (new_id("chk"), doc_id, position, piece)
+-                    for position, piece in enumerate(pieces)
+-                ],
++                "INSERT INTO kb_chunks (id,doc_id,position,text) VALUES (?,?,?,?)",
++                [(new_id("chk"), doc_id, position, piece)
++                 for position, piece in enumerate(pieces)],
++            )
++            con.execute(
++                "INSERT INTO kb_document_metadata (doc_id,content_hash,source_type,"
++                "published_at,effective_from,effective_until,trust_tier,language,tags_json,extra_json) "
++                "VALUES (?,?,?,?,?,?,?,?,?,?)",
++                (doc_id, digest, normalized["source_type"], normalized["published_at"],
++                 normalized["effective_from"], normalized["effective_until"],
++                 normalized["trust_tier"], normalized["language"],
++                 normalized["tags_json"], normalized["extra_json"]),
+             )
+         return doc_id
+ 
+     def remove_document(self, doc_id: str) -> int:
+         with self.db.connect() as con:
+-            cur = con.execute(
+-                "DELETE FROM kb_chunks WHERE doc_id = ?", (doc_id,)
+-            )
++            cur = con.execute("DELETE FROM kb_chunks WHERE doc_id = ?", (doc_id,))
+             removed = cur.rowcount
++            con.execute("DELETE FROM kb_documents WHERE id = ?", (doc_id,))
++        return removed
++
++    def set_document_status(self, doc_id: str, status: str, *, reason: str | None = None,
++                            superseded_by: str | None = None) -> None:
++        """Altera ciclo de vida; documentos nao-currentes saem da busca padrao."""
++        if not isinstance(status, str) or status not in _LIFECYCLE:
++            raise ValidationError(f"status deve ser um de {sorted(_LIFECYCLE)}")
++        if status == "RETRACTED" and (not isinstance(reason, str) or not reason.strip()):
++            raise ValidationError("retract requer reason nao-vazio")
++        if status == "SUPERSEDED":
++            if not isinstance(superseded_by, str) or not superseded_by.strip():
++                raise ValidationError("supersede requer superseded_by")
++            if superseded_by == doc_id:
++                raise ValidationError("documento nao pode substituir a si proprio")
++        with self.db.connect() as con:
++            row = con.execute(
++                "SELECT status FROM kb_document_metadata WHERE doc_id=?", (doc_id,)
++            ).fetchone()
++            if row is None:
++                raise ValidationError(f"Documento inexistente: {doc_id}")
++            if row["status"] != "CURRENT":
++                raise ValidationError("Somente documento CURRENT pode mudar de ciclo de vida")
++            if status == "SUPERSEDED":
++                target = con.execute(
++                    "SELECT status FROM kb_document_metadata WHERE doc_id=?", (superseded_by,)
++                ).fetchone()
++                if target is None or target["status"] != "CURRENT":
++                    raise ValidationError("Documento substituto deve existir e estar CURRENT")
+             con.execute(
+-                "DELETE FROM kb_documents WHERE id = ?", (doc_id,)
++                "UPDATE kb_document_metadata SET status=?, retraction_reason=?, superseded_by=? "
++                "WHERE doc_id=?",
++                (status, reason.strip() if reason else None, superseded_by, doc_id),
+             )
+-        return removed
++
++    def supersede_document(self, old_doc_id: str, new_doc_id: str) -> None:
++        self.set_document_status(old_doc_id, "SUPERSEDED", superseded_by=new_doc_id)
++
++    def retract_document(self, doc_id: str, reason: str) -> None:
++        self.set_document_status(doc_id, "RETRACTED", reason=reason)
++
++    @staticmethod
++    def _document_from_row(row, chunk_count: int | None = None) -> Document:
++        tags = json.loads(row["tags_json"] or "[]") if "tags_json" in row.keys() else []
++        document_id = row["doc_id"] if "doc_id" in row.keys() else row["id"]
++        return Document(
++            id=document_id, title=row["title"], source=row["source"],
++            kind=row["kind"], created_at=row["created_at"],
++            chunk_count=(row["chunk_count"] if chunk_count is None and "chunk_count" in row.keys()
++                         else (chunk_count or 0)),
++            content_hash=row["content_hash"] if "content_hash" in row.keys() else "",
++            status=row["status"] if "status" in row.keys() else "CURRENT",
++            source_type=row["source_type"] if "source_type" in row.keys() else "UNSPECIFIED",
++            published_at=row["published_at"] if "published_at" in row.keys() else None,
++            effective_from=row["effective_from"] if "effective_from" in row.keys() else None,
++            effective_until=row["effective_until"] if "effective_until" in row.keys() else None,
++            trust_tier=row["trust_tier"] if "trust_tier" in row.keys() else "UNVERIFIED",
++            language=row["language"] if "language" in row.keys() else "und",
++            tags=tuple(tags),
++        )
+ 
+     def document(self, doc_id: str) -> Document | None:
+         with self.db.connect() as con:
+             row = con.execute(
+-                "SELECT d.*, "
+-                "(SELECT COUNT(*) FROM kb_chunks c "
+-                " WHERE c.doc_id = d.id) AS chunk_count "
+-                "FROM kb_documents d WHERE d.id = ?",
+-                (doc_id,),
++                "SELECT d.*, (SELECT COUNT(*) FROM kb_chunks c WHERE c.doc_id=d.id) AS chunk_count, "
++                "m.content_hash,m.status,m.source_type,m.published_at,m.effective_from,"
++                "m.effective_until,m.trust_tier,m.language,m.tags_json "
++                "FROM kb_documents d LEFT JOIN kb_document_metadata m ON m.doc_id=d.id "
++                "WHERE d.id=?", (doc_id,),
++            ).fetchone()
++        return self._document_from_row(row) if row else None
++
++    def document_metadata(self, doc_id: str) -> dict | None:
++        """Retorna procedencia completa, inclusive extra e motivo de retirada."""
++        with self.db.connect() as con:
++            row = con.execute(
++                "SELECT * FROM kb_document_metadata WHERE doc_id=?", (doc_id,)
+             ).fetchone()
+         if row is None:
+             return None
+-        return Document(
+-            id=row["id"],
+-            title=row["title"],
+-            source=row["source"],
+-            kind=row["kind"],
+-            created_at=row["created_at"],
+-            chunk_count=row["chunk_count"],
+-        )
+-
+-    def documents(self) -> list:
++        return {
++            "doc_id": row["doc_id"],
++            "content_hash": row["content_hash"],
++            "status": row["status"],
++            "source_type": row["source_type"],
++            "published_at": row["published_at"],
++            "effective_from": row["effective_from"],
++            "effective_until": row["effective_until"],
++            "trust_tier": row["trust_tier"],
++            "language": row["language"],
++            "tags": json.loads(row["tags_json"]),
++            "extra": json.loads(row["extra_json"]),
++            "superseded_by": row["superseded_by"],
++            "retraction_reason": row["retraction_reason"],
++        }
++
++    def documents(self, *, include_non_current: bool = True) -> list:
++        sql = "SELECT id FROM kb_documents"
++        if not include_non_current:
++            sql += " WHERE id IN (SELECT doc_id FROM kb_document_metadata WHERE status='CURRENT')"
++        sql += " ORDER BY created_at"
+         with self.db.connect() as con:
+-            rows = con.execute(
+-                "SELECT id FROM kb_documents ORDER BY created_at"
+-            ).fetchall()
++            rows = con.execute(sql).fetchall()
+         return [self.document(row["id"]) for row in rows]
+ 
+     def count_chunks(self) -> int:
+         with self.db.connect() as con:
+-            return int(
+-                con.execute(
+-                    "SELECT COUNT(*) FROM kb_chunks"
+-                ).fetchone()[0]
+-            )
++            return int(con.execute("SELECT COUNT(*) FROM kb_chunks").fetchone()[0])
+ 
+-    # -------------------------------------------------------------- #
+-    def search(self, query: str, top_k: int = 5) -> list:
+-        """Busca TF-IDF/cosseno; retorna [(Chunk, score, Document)]."""
++    def search(self, query: str, top_k: int = 5, *, as_of: datetime | None = None,
++               statuses: tuple = ("CURRENT",)) -> list:
++        """Busca TF-IDF apenas em documentos validos para `as_of` e status."""
+         if not isinstance(query, str):
+             raise ValidationError("query deve ser texto")
+         if len(query) > 20_000:
+             raise ValidationError("query excede 20.000 caracteres")
+-        if (isinstance(top_k, bool) or not isinstance(top_k, int)
+-                or not 1 <= top_k <= 100):
++        if (isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100):
+             raise ValueError("top_k deve ser inteiro entre 1 e 100")
++        if (not isinstance(statuses, (tuple, list)) or not statuses
++                or any(not isinstance(s, str) or s not in _LIFECYCLE for s in statuses)):
++            raise ValueError("statuses deve conter estados de ciclo de vida validos")
++        if as_of is None:
++            as_of = datetime.now(timezone.utc)
++        if (not isinstance(as_of, datetime) or as_of.tzinfo is None
++                or as_of.utcoffset() is None):
++            raise ValidationError("as_of deve ser datetime com fuso horario")
++        as_of_iso = as_of.astimezone(timezone.utc).isoformat()
+         query_tokens = tokenize(query)
+         if not query_tokens:
+             return []
+ 
++        placeholders = ",".join("?" for _ in statuses)
+         with self.db.connect() as con:
+-            chunk_rows = con.execute(
+-                "SELECT * FROM kb_chunks ORDER BY doc_id, position"
+-            ).fetchall()
+-            doc_rows = con.execute(
+-                "SELECT * FROM kb_documents"
++            rows = con.execute(
++                "SELECT c.*,d.title,d.source,d.kind,d.created_at,m.content_hash,m.status,"
++                "m.source_type,m.published_at,m.effective_from,m.effective_until,"
++                "m.trust_tier,m.language,m.tags_json "
++                "FROM kb_chunks c JOIN kb_documents d ON d.id=c.doc_id "
++                "JOIN kb_document_metadata m ON m.doc_id=d.id "
++                f"WHERE m.status IN ({placeholders}) ORDER BY c.doc_id,c.position",
++                tuple(statuses),
+             ).fetchall()
+ 
+-        if not chunk_rows:
++        valid_rows = [
++            row for row in rows
++            if (row["effective_from"] is None or row["effective_from"] <= as_of_iso)
++            and (row["effective_until"] is None or as_of_iso < row["effective_until"])
++        ]
++        if not valid_rows:
+             return []
+-
+-        docs = {row["id"]: row for row in doc_rows}
+-        n_docs = len(chunk_rows)
+-
+-        # df por termo
++        n_docs = len(valid_rows)
+         df: Counter = Counter()
+         chunk_tokens = {}
+-        for row in chunk_rows:
++        for row in valid_rows:
+             tokens = tokenize(row["text"])
+             chunk_tokens[row["id"]] = tokens
+             df.update(set(tokens))
+@@ -248,49 +484,27 @@ class KnowledgeBase:
+             return math.log((n_docs + 1) / (df.get(term, 0) + 1)) + 1.0
+ 
+         query_vec = Counter(query_tokens)
+-        query_norm = math.sqrt(
+-            sum((count * idf(term)) ** 2
+-                for term, count in query_vec.items())
+-        )
++        query_norm = math.sqrt(sum((count * idf(term)) ** 2
++                                   for term, count in query_vec.items()))
+         if query_norm == 0:
+             return []
+ 
+         results = []
+-        for row in chunk_rows:
++        for row in valid_rows:
+             tokens = chunk_tokens[row["id"]]
+             if not tokens:
+                 continue
+             counts = Counter(tokens)
+-            vec_norm = math.sqrt(
+-                sum((count * idf(term)) ** 2
+-                    for term, count in counts.items())
+-            )
++            vec_norm = math.sqrt(sum((count * idf(term)) ** 2
++                                     for term, count in counts.items()))
+             if vec_norm == 0:
+                 continue
+-            dot = sum(
+-                query_vec[term] * counts[term] * idf(term) ** 2
+-                for term in query_vec
+-                if term in counts
+-            )
++            dot = sum(query_vec[term] * counts[term] * idf(term) ** 2
++                      for term in query_vec if term in counts)
+             score = dot / (query_norm * vec_norm)
+             if score > 0:
+-                chunk = Chunk(
+-                    id=row["id"],
+-                    doc_id=row["doc_id"],
+-                    text=row["text"],
+-                    position=row["position"],
+-                )
+-                doc = docs.get(row["doc_id"])
+-                document = None
+-                if doc is not None:
+-                    document = Document(
+-                        id=doc["id"],
+-                        title=doc["title"],
+-                        source=doc["source"],
+-                        kind=doc["kind"],
+-                        created_at=doc["created_at"],
+-                    )
+-                results.append((chunk, score, document))
+-
+-        results.sort(key=lambda item: item[1], reverse=True)
++                chunk = Chunk(row["id"], row["doc_id"], row["text"], row["position"])
++                doc = self._document_from_row(row)
++                results.append((chunk, score, doc))
++        results.sort(key=lambda item: (-item[1], item[0].doc_id, item[0].position))
+         return results[:top_k]
+diff --git a/investai_brain/rag.py b/investai_brain/rag.py
+index 5f0bb05..9e09342 100644
+--- a/investai_brain/rag.py
++++ b/investai_brain/rag.py
+@@ -21,6 +21,14 @@ class Retrieval:
+     source: str
+     score: float
+     text: str
++    content_hash: str = ""
++    source_type: str = "UNSPECIFIED"
++    published_at: str | None = None
++    effective_from: str | None = None
++    effective_until: str | None = None
++    trust_tier: str = "UNVERIFIED"
++    language: str = "und"
++    tags: tuple = ()
+ 
+ 
+ @dataclass(frozen=True)
+@@ -43,6 +51,14 @@ class GroundedAnswer:
+                     "title": c.title,
+                     "source": c.source,
+                     "score": round(c.score, 4),
++                    "content_hash": c.content_hash,
++                    "source_type": c.source_type,
++                    "published_at": c.published_at,
++                    "effective_from": c.effective_from,
++                    "effective_until": c.effective_until,
++                    "trust_tier": c.trust_tier,
++                    "language": c.language,
++                    "tags": list(c.tags),
+                 }
+                 for c in self.citations
+             ],
+@@ -93,6 +109,14 @@ class RAGPipeline:
+                     source=document.source if document else "?",
+                     score=score,
+                     text=chunk.text,
++                    content_hash=document.content_hash if document else "",
++                    source_type=document.source_type if document else "UNSPECIFIED",
++                    published_at=document.published_at if document else None,
++                    effective_from=document.effective_from if document else None,
++                    effective_until=document.effective_until if document else None,
++                    trust_tier=document.trust_tier if document else "UNVERIFIED",
++                    language=document.language if document else "und",
++                    tags=document.tags if document else (),
+                 )
+             )
+         return retrievals
+diff --git a/investai_brain/research.py b/investai_brain/research.py
+index 350e673..1c285f2 100644
+--- a/investai_brain/research.py
++++ b/investai_brain/research.py
+@@ -18,12 +18,15 @@ class ResearchIndexer:
+     def __init__(self, knowledge: KnowledgeBase):
+         self.knowledge = knowledge
+ 
+-    def index_text(self, title: str, source: str, text: str) -> str:
++    def index_text(self, title: str, source: str, text: str, *,
++                   metadata: dict | None = None, deduplicate: bool = False) -> str:
+         return self.knowledge.add_document(
+-            title=title, source=source, text=text, kind="research"
++            title=title, source=source, text=text, kind="research",
++            metadata=metadata, deduplicate=deduplicate,
+         )
+ 
+-    def index_file(self, path) -> str:
++    def index_file(self, path, *, metadata: dict | None = None,
++                   deduplicate: bool = False) -> str:
+         file_path = Path(path)
+         if file_path.suffix.lower() not in SUPPORTED_SUFFIXES:
+             raise ValidationError(
+@@ -33,13 +36,19 @@ class ResearchIndexer:
+         if not file_path.is_file():
+             raise ValidationError(f"Arquivo inexistente: {file_path}")
+         text = file_path.read_text(encoding="utf-8", errors="replace")
++        file_metadata = {"source_type": "PROJECT_FILE"}
++        if metadata:
++            file_metadata.update(metadata)
+         return self.index_text(
+             title=file_path.name,
+             source=str(file_path),
+             text=text,
++            metadata=file_metadata,
++            deduplicate=deduplicate,
+         )
+ 
+-    def index_directory(self, directory, pattern: str = "*.md") -> list:
++    def index_directory(self, directory, pattern: str = "*.md", *,
++                        metadata: dict | None = None, deduplicate: bool = False) -> list:
+         """Indexa todos os arquivos compativeis; retorna os ids."""
+         root = Path(directory)
+         if not root.is_dir():
+@@ -48,7 +57,7 @@ class ResearchIndexer:
+         for path in sorted(root.rglob(pattern)):
+             if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                 continue
+-            ids.append(self.index_file(path))
++            ids.append(self.index_file(path, metadata=metadata, deduplicate=deduplicate))
+         return ids
+ 
+     @staticmethod
+diff --git a/investai_brain/tests/test_knowledge_rag.py b/investai_brain/tests/test_knowledge_rag.py
+index 6c409c1..b23e4aa 100644
+--- a/investai_brain/tests/test_knowledge_rag.py
++++ b/investai_brain/tests/test_knowledge_rag.py
+@@ -209,3 +209,175 @@ class TestRAG(unittest.TestCase):
+ 
+ if __name__ == "__main__":
+     unittest.main(verbosity=2)
++
++class TestKnowledgeGovernance(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.kb = KnowledgeBase(Database(Path(self.tmp.name) / "kb.db"))
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def test_metadata_hash_and_deduplication(self):
++        metadata = {
++            "source_type": "RESEARCH_PAPER",
++            "published_at": "2026-01-01T00:00:00+00:00",
++            "effective_from": "2026-01-01T00:00:00+00:00",
++            "trust_tier": "MEDIUM",
++            "language": "pt-BR",
++            "tags": ["quant", "risk", "quant"],
++            "extra": {"review": "manual"},
++        }
++        first = self.kb.add_document("Paper", "doi:example", DOC, metadata=metadata)
++        second = self.kb.add_document(
++            "Duplicado", "outra-fonte", DOC, metadata=metadata, deduplicate=True
++        )
++        self.assertEqual(first, second)
++        document = self.kb.document(first)
++        self.assertEqual(len(document.content_hash), 64)
++        self.assertEqual(document.source_type, "RESEARCH_PAPER")
++        self.assertEqual(document.trust_tier, "MEDIUM")
++        self.assertEqual(document.tags, ("quant", "risk"))
++
++    def test_invalid_timezone_and_unknown_metadata_rejected(self):
++        for metadata in (
++            {"published_at": "2026-01-01T00:00:00"},
++            {"unknown_field": "x"},
++            {"trust_tier": "TRUST_ME"},
++            {"effective_from": "2026-02-01T00:00:00Z",
++             "effective_until": "2026-01-01T00:00:00Z"},
++        ):
++            with self.subTest(metadata=metadata), self.assertRaises(ValidationError):
++                self.kb.add_document("x", "s", DOC, metadata=metadata)
++
++    def test_expired_and_future_documents_are_not_retrieved(self):
++        from datetime import datetime, timezone
++        self.kb.add_document(
++            "Futuro", "s1", DOC,
++            metadata={"effective_from": "2030-01-01T00:00:00Z"},
++        )
++        self.kb.add_document(
++            "Expirado", "s2", DOC,
++            metadata={"effective_until": "2020-01-01T00:00:00Z"},
++        )
++        results = self.kb.search(
++            "risco gate", as_of=datetime(2026, 1, 1, tzinfo=timezone.utc)
++        )
++        self.assertEqual(results, [])
++
++    def test_superseded_and_retracted_docs_leave_default_search(self):
++        old = self.kb.add_document("Old", "s1", DOC)
++        new = self.kb.add_document("New", "s2", DOC + " Revisao atualizada.")
++        self.kb.supersede_document(old, new)
++        self.assertEqual(self.kb.document(old).status, "SUPERSEDED")
++        self.kb.retract_document(new, "Fonte corrigida pelo editor")
++        self.assertEqual(self.kb.document(new).status, "RETRACTED")
++        self.assertEqual(self.kb.search("risco gate"), [])
++
++    def test_retraction_requires_reason_and_cannot_be_reversed(self):
++        doc_id = self.kb.add_document("Doc", "s", DOC)
++        with self.assertRaises(ValidationError):
++            self.kb.retract_document(doc_id, " ")
++        self.kb.retract_document(doc_id, "Retirado")
++        with self.assertRaises(ValidationError):
++            self.kb.set_document_status(doc_id, "CURRENT")
++
++    def test_rag_citation_carries_provenance(self):
++        self.kb.add_document(
++            "Paper", "doi:123", DOC,
++            metadata={"source_type": "PAPER", "trust_tier": "HIGH", "tags": ["risk"]},
++        )
++        answer = RAGPipeline(self.kb).answer("risco gate abertura")
++        citation = answer.to_dict()["citations"][0]
++        self.assertEqual(citation["source_type"], "PAPER")
++        self.assertEqual(citation["trust_tier"], "HIGH")
++        self.assertEqual(len(citation["content_hash"]), 64)
++
++    def test_metadata_rejects_wrong_shapes_and_oversized_extra(self):
++        invalid = [
++            {"source_type": None},
++            {"language": "x" * 25},
++            {"tags": "risk"},
++            {"tags": [""]},
++            {"extra": []},
++            {"extra": {"blob": "x" * 33_000}},
++            {"published_at": "not-a-date"},
++            {"published_at": " "},
++        ]
++        for metadata in invalid:
++            with self.subTest(metadata=metadata), self.assertRaises(ValidationError):
++                self.kb.add_document("Bad", "source", DOC, metadata=metadata)
++
++    def test_find_duplicate_status_filter_and_validation(self):
++        from datetime import datetime, timezone
++        text = "A estrategia usa validacao temporal walk forward."
++        doc_id = self.kb.add_document("Atual", "s1", text)
++        self.assertEqual(self.kb.find_duplicate(text).id, doc_id)
++        self.kb.retract_document(doc_id, "Retirado")
++        self.assertIsNone(self.kb.find_duplicate(text))
++        self.assertEqual(self.kb.find_duplicate(text, current_only=False).id, doc_id)
++        with self.assertRaises(ValidationError):
++            self.kb.find_duplicate(" ")
++
++    def test_supersede_validation_and_document_listing(self):
++        old = self.kb.add_document("Old", "s1", DOC)
++        current = self.kb.add_document("Current", "s2", DOC + " Nova versao.")
++        with self.assertRaises(ValidationError):
++            self.kb.supersede_document(old, old)
++        with self.assertRaises(ValidationError):
++            self.kb.supersede_document(old, "missing")
++        self.kb.supersede_document(old, current)
++        self.assertEqual([d.id for d in self.kb.documents(include_non_current=False)], [current])
++        self.assertEqual(self.kb.document_metadata(old)["superseded_by"], current)
++
++    def test_invalid_status_search_and_missing_document(self):
++        from datetime import datetime
++        with self.assertRaises(ValidationError):
++            self.kb.set_document_status("missing", "RETRACTED", reason="x")
++        with self.assertRaises(ValidationError):
++            self.kb.set_document_status("missing", "WRONG")
++        with self.assertRaises(ValueError):
++            self.kb.search("risk", statuses=[])
++        with self.assertRaises(ValueError):
++            self.kb.search("risk", statuses=[[]])
++        with self.assertRaises(ValidationError):
++            self.kb.search("risk", as_of=datetime(2026, 1, 1))
++        self.assertIsNone(self.kb.document_metadata("missing"))
++
++    def test_restricted_status_search_can_include_superseded(self):
++        old = self.kb.add_document("Old", "s1", DOC)
++        new = self.kb.add_document("New", "s2", DOC + " Current version.")
++        self.kb.supersede_document(old, new)
++        found = self.kb.search("risco gate", statuses=("SUPERSEDED",))
++        self.assertTrue(found)
++        self.assertEqual(found[0][2].id, old)
++
++    def test_legacy_schema_is_backfilled_idempotently(self):
++        import sqlite3
++        path = Path(self.tmp.name) / "legacy.db"
++        con = sqlite3.connect(path)
++        con.execute("CREATE TABLE kb_documents (id TEXT PRIMARY KEY,title TEXT,source TEXT,kind TEXT,created_at TEXT)")
++        con.execute("CREATE TABLE kb_chunks (id TEXT PRIMARY KEY,doc_id TEXT,position INTEGER,text TEXT)")
++        con.execute("INSERT INTO kb_documents VALUES ('old','Old','legacy','research','2026-01-01T00:00:00+00:00')")
++        con.execute("INSERT INTO kb_chunks VALUES ('chunk','old',0,'conteudo legado de pesquisa')")
++        con.commit()
++        con.close()
++        upgraded = KnowledgeBase(Database(path))
++        metadata = upgraded.document_metadata("old")
++        self.assertEqual(metadata["status"], "CURRENT")
++        self.assertEqual(len(metadata["content_hash"]), 64)
++        # Reabrir nao duplica metadados nem altera o hash.
++        reopened = KnowledgeBase(Database(path))
++        self.assertEqual(reopened.document_metadata("old")["content_hash"], metadata["content_hash"])
++
++    def test_concurrent_deduplication_is_atomic(self):
++        from concurrent.futures import ThreadPoolExecutor
++        text = "Documento idempotente para conhecimento quantitativo compartilhado."
++        with ThreadPoolExecutor(max_workers=8) as pool:
++            ids = list(pool.map(
++                lambda i: self.kb.add_document(
++                    f"doc-{i}", f"source-{i}", text, deduplicate=True
++                ), range(16)
++            ))
++        self.assertEqual(len(set(ids)), 1)
++        self.assertEqual(len(self.kb.documents()), 1)
+diff --git a/investai_orchestrator/README.md b/investai_orchestrator/README.md
+new file mode 100644
+index 0000000..46e9d8e
+--- /dev/null
++++ b/investai_orchestrator/README.md
+@@ -0,0 +1,34 @@
++# INVEST AI ORCHESTRATOR
++
++Orquestrador analitico para DATA → QUANT → BRAIN. Executa uma rodada por ativo, valida o contrato de barras, calcula sinais e backtests, consulta RAG/Advisor opcionais e registra eventos/erros por etapa.
++
++## Uso
++
++```python
++from investai_data import DataService, default_registry
++from investai_quant import MovingAverageCross, RsiReversion
++from investai_orchestrator import AnalysisOrchestrator
++
++orchestrator = AnalysisOrchestrator(
++    DataService(default_registry()),
++    [MovingAverageCross(5, 20), RsiReversion(14)],
++)
++report = orchestrator.run(
++    ["BTCUSDT", "ETHUSDT"], source="synthetic",
++    timeframe="1h", limit=120,
++)
++print(report.to_dict())
++```
++
++## Fronteiras
++
++- Falha de um ativo/estrategia nao cancela os demais.
++- Sinais/backtests sao analiticos; nao sao autorizacoes.
++- `risk_status=NOT_ASSESSED` e `RISK_PRECHECK=NOT_RUN`: o orquestrador nao possui adaptador transacional para o Risk Gate.
++- `execution=DISABLED`; `financial_orders_sent=False`.
++- Nenhuma dependencia do motor legado, corretoras ou APIs de ordem.
++- A persistencia do cache depende do `DataService` recebido; o orquestrador nao cria bancos por conta propria.
++
++```bash
++python -m pytest investai_orchestrator/tests -q
++```
+diff --git a/investai_orchestrator/__init__.py b/investai_orchestrator/__init__.py
+new file mode 100644
+index 0000000..bc6b139
+--- /dev/null
++++ b/investai_orchestrator/__init__.py
+@@ -0,0 +1,18 @@
++"""Orquestracao analitica modular sem autoridade de execucao financeira."""
++
++__version__ = "0.1.0"
++
++from investai_orchestrator.engine import (
++    AnalysisOrchestrator,
++    AssetAnalysis,
++    OrchestrationEvent,
++    OrchestrationReport,
++)
++
++__all__ = [
++    "AnalysisOrchestrator",
++    "__version__",
++    "AssetAnalysis",
++    "OrchestrationEvent",
++    "OrchestrationReport",
++]
+diff --git a/investai_orchestrator/engine.py b/investai_orchestrator/engine.py
+new file mode 100644
+index 0000000..9897efa
+--- /dev/null
++++ b/investai_orchestrator/engine.py
+@@ -0,0 +1,364 @@
++"""Orquestrador modular, somente analitico, para a cadeia DATA->QUANT->BRAIN.
++
++Nao importa o motor legado, simulacao, broker ou Risk Gate. A camada gera
++analises consultivas e explicita RISK_NOT_ASSESSED; nao autoriza nem envia
++ordens. Cada ativo e isolado para que falhas parciais nao apaguem resultados
++validos dos demais.
++"""
++
++import re
++from dataclasses import dataclass, field
++from datetime import datetime, timezone
++from typing import Any
++
++from investai_core.contracts import Bar
++from investai_core.ids import new_id
++from investai_quant.backtest import Backtester
++from investai_quant.indicators import ema, rsi
++from investai_quant.strategies import Strategy
++
++_SYMBOL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
++
++
++def _now() -> str:
++    return datetime.now(timezone.utc).isoformat()
++
++
++@dataclass(frozen=True)
++class OrchestrationEvent:
++    timestamp: str
++    asset: str | None
++    stage: str
++    status: str
++    details: dict = field(default_factory=dict)
++
++    def to_dict(self) -> dict:
++        return {
++            "timestamp": self.timestamp,
++            "asset": self.asset,
++            "stage": self.stage,
++            "status": self.status,
++            "details": dict(self.details),
++        }
++
++
++@dataclass(frozen=True)
++class AssetAnalysis:
++    asset: str
++    status: str
++    source: str | None
++    timeframe: str
++    bar_count: int
++    last_bar_time: str | None
++    last_close: float | None
++    data_quality: dict
++    signals: tuple
++    backtests: tuple
++    knowledge: dict | None
++    advisory: dict | None
++    errors: tuple
++    risk_status: str = "NOT_ASSESSED"
++    execution: str = "DISABLED"
++
++    def to_dict(self) -> dict:
++        return {
++            "asset": self.asset,
++            "status": self.status,
++            "source": self.source,
++            "timeframe": self.timeframe,
++            "bar_count": self.bar_count,
++            "last_bar_time": self.last_bar_time,
++            "last_close": self.last_close,
++            "data_quality": dict(self.data_quality),
++            "signals": [dict(item) for item in self.signals],
++            "backtests": [dict(item) for item in self.backtests],
++            "knowledge": self.knowledge,
++            "advisory": self.advisory,
++            "errors": [dict(item) for item in self.errors],
++            "risk_status": self.risk_status,
++            "execution": self.execution,
++        }
++
++
++@dataclass(frozen=True)
++class OrchestrationReport:
++    run_id: str
++    started_at: str
++    completed_at: str
++    source: str
++    timeframe: str
++    assets: tuple
++    events: tuple
++    errors: tuple
++    execution: str = "DISABLED"
++    financial_orders_sent: bool = False
++
++    def to_dict(self) -> dict:
++        return {
++            "run_id": self.run_id,
++            "started_at": self.started_at,
++            "completed_at": self.completed_at,
++            "source": self.source,
++            "timeframe": self.timeframe,
++            "assets": [asset.to_dict() for asset in self.assets],
++            "events": [event.to_dict() for event in self.events],
++            "errors": [dict(item) for item in self.errors],
++            "execution": self.execution,
++            "financial_orders_sent": self.financial_orders_sent,
++            "risk_assessment": "NOT_PERFORMED_BY_ANALYTIC_ORCHESTRATOR",
++        }
++
++
++class AnalysisOrchestrator:
++    """Coordena DATA, QUANT e BRAIN sem adquirir autoridade de execucao."""
++
++    def __init__(
++        self,
++        data_service,
++        strategies: list[Strategy] | tuple[Strategy, ...],
++        *,
++        advisor: Any | None = None,
++        rag: Any | None = None,
++        backtester: Backtester | None = None,
++        minimum_bars: int = 20,
++    ):
++        if not isinstance(strategies, (list, tuple)) or not strategies:
++            raise ValueError("strategies deve ser lista/tupla nao-vazia")
++        if any(not isinstance(strategy, Strategy) for strategy in strategies):
++            raise TypeError("todas as estrategias devem implementar Strategy")
++        names = [strategy.name for strategy in strategies]
++        if len(set(names)) != len(names):
++            raise ValueError("nomes de estrategias devem ser unicos no orquestrador")
++        if (isinstance(minimum_bars, bool) or not isinstance(minimum_bars, int)
++                or minimum_bars < 2):
++            raise ValueError("minimum_bars deve ser inteiro >= 2")
++        if not callable(getattr(data_service, "fetch", None)):
++            raise TypeError("data_service deve expor fetch()")
++        if advisor is not None and not callable(getattr(advisor, "advise", None)):
++            raise TypeError("advisor deve expor advise()")
++        if rag is not None and not callable(getattr(rag, "answer", None)):
++            raise TypeError("rag deve expor answer()")
++        self.data_service = data_service
++        self.strategies = tuple(strategies)
++        self.advisor = advisor
++        self.rag = rag
++        self.backtester = backtester or Backtester()
++        self.minimum_bars = max(minimum_bars, max(s.min_bars for s in strategies))
++
++    @staticmethod
++    def _validate_symbols(symbols) -> list:
++        if not isinstance(symbols, (list, tuple)) or not symbols or len(symbols) > 100:
++            raise ValueError("symbols deve conter de 1 a 100 ativos")
++        normalized = []
++        seen = set()
++        for raw in symbols:
++            if not isinstance(raw, str) or not _SYMBOL_RE.fullmatch(raw.strip()):
++                raise ValueError(f"simbolo invalido: {raw!r}")
++            symbol = raw.strip().upper()
++            if symbol in seen:
++                raise ValueError(f"simbolo duplicado: {symbol}")
++            seen.add(symbol)
++            normalized.append(symbol)
++        return normalized
++
++    @staticmethod
++    def _error(stage: str, exc: Exception) -> dict:
++        return {
++            "stage": stage,
++            "type": type(exc).__name__,
++            "message": str(exc)[:500],
++        }
++
++    def _analyze_asset(self, asset: str, *, source: str, timeframe: str,
++                       limit: int, end_time, events: list) -> AssetAnalysis:
++        errors = []
++        signals = []
++        backtests = []
++        knowledge = None
++        advisory = None
++        bars = []
++        source_name = None
++        data_quality = {}
++
++        try:
++            fetched = self.data_service.fetch(
++                source, asset, timeframe, limit=limit,
++                end_time=end_time, persist=True,
++            )
++            bars = list(fetched.bars)
++            source_name = fetched.source
++            data_quality = dict(fetched.stats)
++            events.append(OrchestrationEvent(
++                _now(), asset, "DATA_FETCH", "OK",
++                {"received": data_quality.get("received"),
++                 "accepted": len(bars), "rejected": data_quality.get("rejected", 0)},
++            ))
++            if len(bars) < self.minimum_bars:
++                raise ValueError(
++                    f"Barras insuficientes: {len(bars)} < {self.minimum_bars}"
++                )
++            previous_time = None
++            for index, bar in enumerate(bars):
++                if not isinstance(bar, Bar):
++                    raise ValueError(f"provider retornou objeto que nao e Bar no indice {index}")
++                if bar.symbol.strip().upper() != asset:
++                    raise ValueError("provider retornou barras de simbolo divergente")
++                if bar.timeframe != timeframe:
++                    raise ValueError("provider retornou timeframe divergente")
++                if previous_time is not None and bar.open_time <= previous_time:
++                    raise ValueError("provider retornou barras fora de ordem ou duplicadas")
++                previous_time = bar.open_time
++        except Exception as exc:
++            error = self._error("DATA_FETCH", exc)
++            errors.append(error)
++            events.append(OrchestrationEvent(_now(), asset, "DATA_FETCH", "FAILED", error))
++            return AssetAnalysis(
++                asset, "FAILED", source_name, timeframe, len(bars), None, None,
++                data_quality, (), (), None, None, tuple(errors),
++            )
++
++        last_bar = bars[-1]
++        for strategy in self.strategies:
++            try:
++                signal = strategy.evaluate(bars)
++                signals.append({
++                    "strategy": strategy.name,
++                    "action": signal.action,
++                    "strength": signal.strength,
++                    "reason": dict(signal.reason),
++                })
++                report = self.backtester.run(
++                    strategy, bars, symbol=asset, timeframe=timeframe,
++                )
++                backtests.append({
++                    "strategy": strategy.name,
++                    "metrics": dict(report.metrics),
++                    "config_hash": report.config_hash,
++                    "trade_count": len(report.trades),
++                    "warnings": list(report.warnings),
++                })
++                events.append(OrchestrationEvent(
++                    _now(), asset, f"QUANT:{strategy.name}", "OK",
++                    {"signal": signal.action, "trade_count": len(report.trades)},
++                ))
++            except Exception as exc:
++                error = self._error(f"QUANT:{strategy.name}", exc)
++                errors.append(error)
++                events.append(OrchestrationEvent(
++                    _now(), asset, f"QUANT:{strategy.name}", "FAILED", error,
++                ))
++
++        query = f"{asset} {timeframe} estrategia indicadores risco mercado"
++        if self.rag is not None:
++            try:
++                answer = self.rag.answer(query, top_k=3)
++                knowledge = answer.to_dict() if callable(getattr(answer, "to_dict", None)) else {
++                    "answer": str(getattr(answer, "answer", "")),
++                    "grounded": bool(getattr(answer, "grounded", False)),
++                }
++                events.append(OrchestrationEvent(
++                    _now(), asset, "BRAIN:RAG", "GROUNDED" if knowledge.get("grounded") else "NO_EVIDENCE",
++                    {"citations": len(knowledge.get("citations", []))},
++                ))
++            except Exception as exc:
++                error = self._error("BRAIN:RAG", exc)
++                errors.append(error)
++                events.append(OrchestrationEvent(_now(), asset, "BRAIN:RAG", "FAILED", error))
++
++        if self.advisor is not None:
++            try:
++                closes = [bar.close for bar in bars]
++                fast = ema(closes, 5)[-1]
++                slow = ema(closes, 20)[-1]
++                rsi_value = rsi(closes, 14)[-1]
++                advisory_obj = self.advisor.advise(
++                    asset,
++                    indicators={"ma_fast": fast, "ma_slow": slow, "rsi": rsi_value},
++                    question=query,
++                )
++                advisory = advisory_obj.to_dict() if callable(
++                    getattr(advisory_obj, "to_dict", None)
++                ) else {"suggestion": str(getattr(advisory_obj, "suggestion", "SEM_SUGESTAO")),
++                       "execution": "DESATIVADA"}
++                events.append(OrchestrationEvent(
++                    _now(), asset, "BRAIN:ADVISOR", "OK",
++                    {"suggestion": advisory.get("suggestion"), "execution": "DISABLED"},
++                ))
++            except Exception as exc:
++                error = self._error("BRAIN:ADVISOR", exc)
++                errors.append(error)
++                events.append(OrchestrationEvent(_now(), asset, "BRAIN:ADVISOR", "FAILED", error))
++
++        events.append(OrchestrationEvent(
++            _now(), asset, "RISK_PRECHECK", "NOT_RUN",
++            {"reason": "orquestrador analitico nao possui adaptador de risco; nenhuma autorizacao emitida"},
++        ))
++        status = "OK" if not errors else ("PARTIAL" if signals or backtests else "FAILED")
++        events.append(OrchestrationEvent(
++            _now(), asset, "ASSET_COMPLETE", status,
++            {"signals": len(signals), "backtests": len(backtests), "errors": len(errors)},
++        ))
++        return AssetAnalysis(
++            asset=asset,
++            status=status,
++            source=source_name,
++            timeframe=timeframe,
++            bar_count=len(bars),
++            last_bar_time=last_bar.open_time.isoformat(),
++            last_close=last_bar.close,
++            data_quality=data_quality,
++            signals=tuple(signals),
++            backtests=tuple(backtests),
++            knowledge=knowledge,
++            advisory=advisory,
++            errors=tuple(errors),
++        )
++
++    def run(self, symbols, *, source: str, timeframe: str,
++            limit: int = 100, end_time=None) -> OrchestrationReport:
++        """Executa uma rodada; falha de um ativo nao cancela os demais."""
++        assets = self._validate_symbols(symbols)
++        if not isinstance(source, str) or not source.strip():
++            raise ValueError("source obrigatorio")
++        if not isinstance(timeframe, str) or not timeframe.strip():
++            raise ValueError("timeframe obrigatorio")
++        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5000:
++            raise ValueError("limit deve ser inteiro entre 1 e 5000")
++        if end_time is not None and (
++            not isinstance(end_time, datetime) or end_time.tzinfo is None
++            or end_time.utcoffset() is None
++        ):
++            raise ValueError("end_time deve possuir fuso horario")
++
++        run_id = new_id("run")
++        started = _now()
++        events = [OrchestrationEvent(started, None, "RUN_STARTED", "OK", {"run_id": run_id})]
++        analyses = []
++        run_errors = []
++        for asset in assets:
++            try:
++                analysis = self._analyze_asset(
++                    asset, source=source.strip(), timeframe=timeframe.strip(),
++                    limit=limit, end_time=end_time, events=events,
++                )
++                analyses.append(analysis)
++                run_errors.extend({"asset": asset, **error} for error in analysis.errors)
++            except Exception as exc:
++                error = self._error("ASSET_PIPELINE", exc)
++                run_errors.append({"asset": asset, **error})
++                events.append(OrchestrationEvent(_now(), asset, "ASSET_PIPELINE", "FAILED", error))
++        completed = _now()
++        events.append(OrchestrationEvent(
++            completed, None, "RUN_COMPLETED", "PARTIAL" if run_errors else "OK",
++            {"assets": len(analyses), "errors": len(run_errors)},
++        ))
++        return OrchestrationReport(
++            run_id=run_id,
++            started_at=started,
++            completed_at=completed,
++            source=source.strip(),
++            timeframe=timeframe.strip(),
++            assets=tuple(analyses),
++            events=tuple(events),
++            errors=tuple(run_errors),
++        )
+diff --git a/investai_orchestrator/tests/test_engine.py b/investai_orchestrator/tests/test_engine.py
+new file mode 100644
+index 0000000..2b770bd
+--- /dev/null
++++ b/investai_orchestrator/tests/test_engine.py
+@@ -0,0 +1,304 @@
++"""Testes da orquestracao modular ponta a ponta e isolamento de falhas."""
++
++import tempfile
++import unittest
++from datetime import datetime, timezone
++from pathlib import Path
++
++from investai_brain import (
++    EvidenceLedger, EpisodicMemory, KnowledgeBase, MarketAdvisor,
++    OutcomeLearner, RAGPipeline,
++)
++from investai_core.storage import Database
++from investai_data import DataService, default_registry
++from investai_orchestrator import AnalysisOrchestrator
++from investai_quant import MovingAverageCross, RsiReversion
++
++END = datetime(2026, 12, 1, tzinfo=timezone.utc)
++
++
++class FailingDataService:
++    def fetch(self, source, symbol, timeframe, **kwargs):
++        if symbol == "ETHUSDT":
++            raise RuntimeError("provider indisponivel para ETH")
++        return DataService(default_registry()).fetch(
++            "synthetic", symbol, timeframe, **kwargs
++        )
++
++
++class TestAnalysisOrchestrator(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        db = Database(Path(self.tmp.name) / "brain.db")
++        self.kb = KnowledgeBase(db)
++        self.kb.add_document(
++            "Premissas multiativo", "docs/architecture.md",
++            "O Risk Gate e obrigatorio para qualquer abertura simulada. "
++            "O backtest quantitativo usa dados historicos validados.",
++            metadata={"source_type": "PROJECT_DOC", "trust_tier": "HIGH"},
++        )
++        self.rag = RAGPipeline(self.kb)
++        self.advisor = MarketAdvisor(
++            knowledge=self.kb,
++            ledger=EvidenceLedger(db),
++            learner=OutcomeLearner(db),
++            memory=EpisodicMemory(db),
++            rag=self.rag,
++        )
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def test_full_chain_data_quant_brain_without_execution(self):
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()),
++            [MovingAverageCross(5, 20), RsiReversion(14)],
++            advisor=self.advisor,
++            rag=self.rag,
++        )
++        report = orchestrator.run(
++            ["BTCUSDT", "ETHUSDT"], source="synthetic",
++            timeframe="1h", limit=100, end_time=END,
++        )
++        payload = report.to_dict()
++        self.assertEqual(len(payload["assets"]), 2)
++        for asset in payload["assets"]:
++            self.assertEqual(asset["status"], "OK")
++            self.assertEqual(asset["bar_count"], 100)
++            self.assertEqual(len(asset["signals"]), 2)
++            self.assertEqual(len(asset["backtests"]), 2)
++            self.assertIsNotNone(asset["knowledge"])
++            self.assertIsNotNone(asset["advisory"])
++            self.assertEqual(asset["risk_status"], "NOT_ASSESSED")
++            self.assertEqual(asset["execution"], "DISABLED")
++        self.assertEqual(payload["execution"], "DISABLED")
++        self.assertFalse(payload["financial_orders_sent"])
++        self.assertEqual(payload["risk_assessment"], "NOT_PERFORMED_BY_ANALYTIC_ORCHESTRATOR")
++        self.assertTrue(any(event["stage"] == "BRAIN:ADVISOR" for event in payload["events"]))
++
++    def test_asset_failure_is_isolated(self):
++        orchestrator = AnalysisOrchestrator(
++            FailingDataService(), [MovingAverageCross(5, 20)]
++        )
++        report = orchestrator.run(
++            ["BTCUSDT", "ETHUSDT"], source="synthetic",
++            timeframe="1h", limit=80, end_time=END,
++        )
++        assets = {item.asset: item for item in report.assets}
++        self.assertEqual(assets["BTCUSDT"].status, "OK")
++        self.assertEqual(assets["ETHUSDT"].status, "FAILED")
++        self.assertEqual(len(report.errors), 1)
++        self.assertEqual(report.errors[0]["asset"], "ETHUSDT")
++
++    def test_validation_rejects_duplicate_and_invalid_symbols(self):
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()), [MovingAverageCross(5, 20)]
++        )
++        for symbols in (["BTCUSDT", "btcusdt"], ["../secret"], [], ["X" * 129]):
++            with self.subTest(symbols=symbols), self.assertRaises(ValueError):
++                orchestrator.run(symbols, source="synthetic", timeframe="1h")
++
++    def test_minimum_bars_is_enforced_and_report_is_partial(self):
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()), [MovingAverageCross(5, 20)]
++        )
++        report = orchestrator.run(
++            ["BTCUSDT"], source="synthetic", timeframe="1h",
++            limit=10, end_time=END,
++        )
++        self.assertEqual(report.assets[0].status, "FAILED")
++        self.assertIn("Barras insuficientes", report.assets[0].errors[0]["message"])
++
++    def test_orchestrator_source_has_no_execution_imports(self):
++        from pathlib import Path
++        import investai_orchestrator
++        import ast
++        source = (Path(investai_orchestrator.__file__).parent / "engine.py").read_text()
++        tree = ast.parse(source)
++        imported = []
++        called = []
++        for node in ast.walk(tree):
++            if isinstance(node, ast.Import):
++                imported.extend(alias.name for alias in node.names)
++            elif isinstance(node, ast.ImportFrom):
++                imported.append(node.module or "")
++            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
++                called.append(node.func.attr)
++        self.assertFalse(any("simulation" in name or "broker" in name for name in imported))
++        self.assertNotIn("open_position", called)
++
++
++    def test_constructor_rejects_invalid_components(self):
++        with self.assertRaises(ValueError):
++            AnalysisOrchestrator(DataService(default_registry()), [])
++        with self.assertRaises(TypeError):
++            AnalysisOrchestrator(DataService(default_registry()), [object()])
++        with self.assertRaises(ValueError):
++            AnalysisOrchestrator(DataService(default_registry()), [MovingAverageCross(5, 20)], minimum_bars=True)
++        with self.assertRaises(TypeError):
++            AnalysisOrchestrator(object(), [MovingAverageCross(5, 20)])
++        with self.assertRaises(TypeError):
++            AnalysisOrchestrator(DataService(default_registry()), [MovingAverageCross(5, 20)], rag=object())
++        with self.assertRaises(TypeError):
++            AnalysisOrchestrator(DataService(default_registry()), [MovingAverageCross(5, 20)], advisor=object())
++        with self.assertRaises(ValueError):
++            AnalysisOrchestrator(DataService(default_registry()), [MovingAverageCross(5, 20), MovingAverageCross(5, 20)])
++
++    def test_run_rejects_invalid_parameters(self):
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()), [MovingAverageCross(5, 20)]
++        )
++        invalid_calls = [
++            {"symbols": ["BTCUSDT"], "source": "", "timeframe": "1h"},
++            {"symbols": ["BTCUSDT"], "source": "synthetic", "timeframe": ""},
++            {"symbols": ["BTCUSDT"], "source": "synthetic", "timeframe": "1h", "limit": True},
++            {"symbols": ["BTCUSDT"], "source": "synthetic", "timeframe": "1h", "limit": 5001},
++            {"symbols": ["BTCUSDT"], "source": "synthetic", "timeframe": "1h", "end_time": datetime(2026, 1, 1)},
++        ]
++        for call in invalid_calls:
++            with self.subTest(call=call), self.assertRaises(ValueError):
++                symbols = call.pop("symbols")
++                orchestrator.run(symbols, **call)
++
++    def test_strategy_and_brain_failures_are_isolated(self):
++        from types import SimpleNamespace
++        from investai_quant.strategies import Strategy, Signal
++
++        class FailingStrategy(Strategy):
++            name = "failing_strategy"
++            min_bars = 2
++            def evaluate(self, bars, index=None):
++                raise RuntimeError("strategy failed")
++
++        class FailingRag:
++            def answer(self, query, top_k=3):
++                raise RuntimeError("rag failed")
++
++        class FailingAdvisor:
++            def advise(self, symbol, indicators=None, question=None):
++                raise RuntimeError("advisor failed")
++
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()),
++            [MovingAverageCross(5, 20), FailingStrategy()],
++            rag=FailingRag(), advisor=FailingAdvisor(),
++        )
++        report = orchestrator.run(
++            ["BTCUSDT"], source="synthetic", timeframe="1h",
++            limit=80, end_time=END,
++        )
++        asset = report.assets[0]
++        self.assertEqual(asset.status, "PARTIAL")
++        self.assertEqual(len(asset.signals), 1)
++        self.assertEqual(len(asset.errors), 3)
++        self.assertIsNone(asset.knowledge)
++        self.assertIsNone(asset.advisory)
++        self.assertTrue(any(event.stage == "RISK_PRECHECK" and event.status == "NOT_RUN" for event in report.events))
++
++    def test_provider_contract_mismatch_is_rejected(self):
++        from types import SimpleNamespace
++        from investai_core.contracts import Bar
++        from datetime import timedelta
++
++        first = Bar(
++            symbol="BTCUSDT", timeframe="1h", open_time=END - timedelta(hours=2),
++            open=100, high=101, low=99, close=100, volume=10,
++        )
++        second = Bar(
++            symbol="BTCUSDT", timeframe="1h", open_time=END - timedelta(hours=1),
++            open=100, high=102, low=99, close=101, volume=10,
++        )
++
++        class StaticService:
++            def __init__(self, bars):
++                self.bars = bars
++            def fetch(self, *args, **kwargs):
++                return SimpleNamespace(bars=self.bars, source="fake", stats={})
++
++        for bars in ([object()] * 20, [first] * 20, [second, first] + [first] * 18):
++            orchestrator = AnalysisOrchestrator(
++                StaticService(bars), [MovingAverageCross(5, 20)], minimum_bars=2
++            )
++            report = orchestrator.run(["BTCUSDT"], source="fake", timeframe="1h")
++            self.assertEqual(report.assets[0].status, "FAILED")
++            self.assertIn("provider retornou", report.assets[0].errors[0]["message"])
++
++    def test_provider_symbol_and_timeframe_mismatch(self):
++        from types import SimpleNamespace
++        from datetime import timedelta
++        from investai_core.contracts import Bar
++
++        base_time = END - timedelta(hours=20)
++        def make_bar(symbol, timeframe, index):
++            return Bar(
++                symbol=symbol, timeframe=timeframe,
++                open_time=base_time + timedelta(hours=index),
++                open=100, high=102, low=99, close=101, volume=10,
++            )
++
++        class StaticService:
++            def __init__(self, bars): self.bars = bars
++            def fetch(self, *args, **kwargs):
++                return SimpleNamespace(bars=self.bars, source="fake", stats={})
++
++        cases = [
++            [make_bar("ETHUSDT", "1h", i) for i in range(25)],
++            [make_bar("BTCUSDT", "5m", i) for i in range(25)],
++        ]
++        for bars in cases:
++            orchestrator = AnalysisOrchestrator(
++                StaticService(bars), [MovingAverageCross(5, 20)], minimum_bars=2
++            )
++            report = orchestrator.run(["BTCUSDT"], source="fake", timeframe="1h")
++            self.assertEqual(report.assets[0].status, "FAILED")
++            self.assertIn("divergente", report.assets[0].errors[0]["message"])
++
++    def test_brain_adapter_fallbacks_and_no_evidence(self):
++        from types import SimpleNamespace
++        class SimpleRag:
++            def answer(self, query, top_k=3):
++                return SimpleNamespace(answer="SEM_EVIDENCIA", grounded=False)
++        class SimpleAdvisor:
++            def advise(self, symbol, indicators=None, question=None):
++                return SimpleNamespace(suggestion="SEM_SUGESTAO")
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()), [MovingAverageCross(5, 20)],
++            rag=SimpleRag(), advisor=SimpleAdvisor(),
++        )
++        report = orchestrator.run(
++            ["BTCUSDT"], source="synthetic", timeframe="1h",
++            limit=80, end_time=END,
++        )
++        asset = report.assets[0]
++        self.assertFalse(asset.knowledge["grounded"])
++        self.assertEqual(asset.advisory["suggestion"], "SEM_SUGESTAO")
++        self.assertEqual(asset.advisory["execution"], "DESATIVADA")
++
++    def test_symbols_limits_and_error_message_truncation(self):
++        from types import SimpleNamespace
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()), [MovingAverageCross(5, 20)]
++        )
++        for symbols in ([1], [""], ["BTCUSDT"] * 101):
++            with self.subTest(symbols=str(symbols)[:30]), self.assertRaises(ValueError):
++                orchestrator.run(symbols, source="synthetic", timeframe="1h")
++        error = orchestrator._error("TEST", RuntimeError("x" * 1000))
++        self.assertEqual(len(error["message"]), 500)
++
++    def test_unexpected_asset_pipeline_error_is_recorded(self):
++        orchestrator = AnalysisOrchestrator(
++            DataService(default_registry()), [MovingAverageCross(5, 20)]
++        )
++        def fail_asset(*args, **kwargs):
++            raise RuntimeError("unexpected orchestration failure")
++        orchestrator._analyze_asset = fail_asset
++        report = orchestrator.run(
++            ["BTCUSDT"], source="synthetic", timeframe="1h"
++        )
++        self.assertEqual(len(report.errors), 1)
++        self.assertEqual(report.errors[0]["stage"], "ASSET_PIPELINE")
++        self.assertEqual(report.events[-1].status, "PARTIAL")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/investai_quant/README.md b/investai_quant/README.md
+index 2e4efd7..7236d15 100644
+--- a/investai_quant/README.md
++++ b/investai_quant/README.md
+@@ -66,3 +66,19 @@ liquidacao, profundidade, impacto, FX de conversao ou calendario de bolsa.
+ Como a curva usa a uniao dos timestamps, metricas anualizadas podem ser
+ enviesadas quando os mercados tem sessoes/feriados diferentes. Use o resultado
+ como ferramenta de pesquisa, nao como prova de rentabilidade ou autorizacao.
++
++## Strategy Lab
++
++`StrategyLab` registra candidatos apenas de familias internas allowlisted (`ma_cross`, `rsi_reversion`, `vol_breakout`), valida seus parametros por construtores, gera grades cartesianas limitadas e persiste experimentos em SQLite. Cada experimento inclui SHA-256 do dataset e da configuracao, janelas walk-forward, retornos OOS, proporcao de janelas positivas e alertas heurísticos.
++
++```python
++from investai_core import Database
++from investai_quant import StrategyLab, WFConfig
++
++lab = StrategyLab(Database("memory/strategy_lab.db"))
++candidate = lab.register_candidate("MA 5/20", "ma_cross", {"fast": 5, "slow": 20})
++experiment = lab.evaluate(candidate.id, bars, WFConfig(train_bars=500, test_bars=100))
++print(experiment.to_dict())
++```
++
++Status `REVIEW_REQUIRED` nao e promocao nem prova de edge; candidatos permanecem `RESEARCH_ONLY`. Comparacoes exigem simbolo/timeframe/dataset identicos, mas a escolha entre muitos candidatos ainda pode sofrer vies de multiplos testes. Nao ha nested/purged CV, otimizacao automatica, paper trading ou execucao.
+diff --git a/investai_quant/__init__.py b/investai_quant/__init__.py
+index 8d2d2f7..fac634b 100644
+--- a/investai_quant/__init__.py
++++ b/investai_quant/__init__.py
+@@ -78,3 +78,7 @@ from investai_quant.portfolio_backtest import (
+ )
+ 
+ __all__ += ["PortfolioBacktestReport", "PortfolioBacktester", "PortfolioTrade"]
++
++from investai_quant.lab import StrategyCandidate, StrategyExperiment, StrategyLab
++
++__all__ += ["StrategyCandidate", "StrategyExperiment", "StrategyLab"]
+diff --git a/investai_quant/lab.py b/investai_quant/lab.py
+new file mode 100644
+index 0000000..9f542f8
+--- /dev/null
++++ b/investai_quant/lab.py
+@@ -0,0 +1,420 @@
++"""Laboratorio de estrategias: candidatos, experimentos reproduziveis e gates.
++
++O laboratorio NAO envia ordens, nao fala com brokers e nao promove uma
++estrategia a ativa. Avalia candidatos usando janelas walk-forward contiguas,
++registra o dataset/config hashes e classifica resultados apenas como pesquisa
++ou revisao humana. Comparar muitos candidatos no mesmo OOS continua sujeito
++ao vies de selecao/multiplos testes; por isso nao existe auto-promocao.
++"""
++
++import itertools
++import json
++from dataclasses import dataclass
++from datetime import datetime, timezone
++from math import isfinite
++from numbers import Real
++
++from investai_core.contracts import Bar
++from investai_core.errors import ValidationError
++from investai_core.ids import config_hash, new_id
++from investai_core.storage import Database
++from investai_quant.costs import CostModel
++from investai_quant.strategies import (
++    MovingAverageCross,
++    RsiReversion,
++    Strategy,
++    VolatilityBreakout,
++)
++from investai_quant.walkforward import WFConfig, run_walkforward
++
++_FACTORIES = {
++    "ma_cross": MovingAverageCross,
++    "rsi_reversion": RsiReversion,
++    "vol_breakout": VolatilityBreakout,
++}
++
++
++@dataclass(frozen=True)
++class StrategyCandidate:
++    id: str
++    name: str
++    family: str
++    parameters: dict
++    config_hash: str
++    created_at: str
++    status: str
++
++
++@dataclass(frozen=True)
++class StrategyExperiment:
++    id: str
++    candidate_id: str
++    symbol: str
++    timeframe: str
++    dataset_hash: str
++    config_hash: str
++    protocol_hash: str
++    status: str
++    metrics: dict
++    walkforward: dict
++    warnings: tuple
++    execution: str = "DISABLED"
++
++    def to_dict(self) -> dict:
++        return {
++            "id": self.id,
++            "candidate_id": self.candidate_id,
++            "symbol": self.symbol,
++            "timeframe": self.timeframe,
++            "dataset_hash": self.dataset_hash,
++            "config_hash": self.config_hash,
++            "protocol_hash": self.protocol_hash,
++            "status": self.status,
++            "metrics": dict(self.metrics),
++            "walkforward": dict(self.walkforward),
++            "warnings": list(self.warnings),
++            "execution": self.execution,
++            "promotion": "NOT_AUTOMATICALLY_ALLOWED",
++        }
++
++
++class StrategyLab:
++    """Repositorio e avaliador de candidatos quantitativos."""
++
++    def __init__(
++        self,
++        database: Database,
++        *,
++        minimum_windows: int = 3,
++        minimum_positive_ratio: float = 0.5,
++        minimum_average_oos_return: float = 0.0,
++    ):
++        if (isinstance(minimum_windows, bool) or not isinstance(minimum_windows, int)
++                or minimum_windows < 1):
++            raise ValueError("minimum_windows deve ser inteiro >= 1")
++        for name, value in (
++            ("minimum_positive_ratio", minimum_positive_ratio),
++            ("minimum_average_oos_return", minimum_average_oos_return),
++        ):
++            if isinstance(value, bool) or not isinstance(value, Real):
++                raise ValueError(f"{name} deve ser numerico")
++            try:
++                value = float(value)
++            except (OverflowError, TypeError, ValueError):
++                raise ValueError(f"{name} deve ser finito") from None
++            if not isfinite(value):
++                raise ValueError(f"{name} deve ser finito")
++            if name == "minimum_positive_ratio" and not 0 <= value <= 1:
++                raise ValueError("minimum_positive_ratio deve estar em [0,1]")
++            if name == "minimum_average_oos_return":
++                minimum_average_oos_return = value
++        self.db = database
++        self.minimum_windows = minimum_windows
++        self.minimum_positive_ratio = float(minimum_positive_ratio)
++        self.minimum_average_oos_return = float(minimum_average_oos_return)
++        self._init_schema()
++
++    def _init_schema(self) -> None:
++        with self.db.connect() as con:
++            con.execute(
++                "CREATE TABLE IF NOT EXISTS strategy_candidates ("
++                "id TEXT PRIMARY KEY, name TEXT NOT NULL, family TEXT NOT NULL, "
++                "parameters_json TEXT NOT NULL, config_hash TEXT NOT NULL UNIQUE, "
++                "created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'RESEARCH_ONLY')"
++            )
++            con.execute(
++                "CREATE TABLE IF NOT EXISTS strategy_experiments ("
++                "id TEXT PRIMARY KEY, candidate_id TEXT NOT NULL, symbol TEXT NOT NULL, "
++                "timeframe TEXT NOT NULL, dataset_hash TEXT NOT NULL, config_hash TEXT NOT NULL, "
++                "protocol_hash TEXT NOT NULL, status TEXT NOT NULL, metrics_json TEXT NOT NULL, walkforward_json TEXT NOT NULL, "
++                "warnings_json TEXT NOT NULL, created_at TEXT NOT NULL, "
++                "FOREIGN KEY(candidate_id) REFERENCES strategy_candidates(id) ON DELETE RESTRICT, "
++                "UNIQUE(candidate_id,symbol,timeframe,dataset_hash,config_hash))"
++            )
++            con.execute(
++                "CREATE INDEX IF NOT EXISTS idx_strategy_runs_candidate "
++                "ON strategy_experiments(candidate_id,created_at)"
++            )
++
++    @staticmethod
++    def _build(family: str, parameters: dict) -> Strategy:
++        if not isinstance(family, str) or family not in _FACTORIES:
++            raise ValidationError(f"Familia nao suportada: {family!r}")
++        if not isinstance(parameters, dict):
++            raise ValidationError("parameters deve ser dicionario")
++        if len(parameters) > 16:
++            raise ValidationError("parameters excede 16 campos")
++        try:
++            json.dumps(parameters, sort_keys=True, allow_nan=False)
++            strategy = _FACTORIES[family](**parameters)
++        except (TypeError, ValueError) as exc:
++            raise ValidationError(f"Parametros invalidos para {family}: {exc}") from exc
++        if not isinstance(strategy, Strategy):
++            raise ValidationError("Factory nao retornou Strategy")
++        return strategy
++
++    def register_candidate(self, name: str, family: str,
++                           parameters: dict | None = None) -> StrategyCandidate:
++        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
++            raise ValidationError("name deve ser texto nao-vazio de ate 100 caracteres")
++        parameters = {} if parameters is None else parameters
++        # Instanciacao allowlist valida tipo, faixa e chaves; nenhuma classe
++        # arbitraria ou import dinamico pode ser injetado no laboratorio.
++        self._build(family, parameters)
++        canonical_params = json.loads(json.dumps(parameters, sort_keys=True, allow_nan=False))
++        digest = config_hash({"family": family, "parameters": canonical_params})
++        now = datetime.now(timezone.utc).isoformat()
++        with self.db.connect() as con:
++            con.execute("BEGIN IMMEDIATE")
++            existing = con.execute(
++                "SELECT * FROM strategy_candidates WHERE config_hash=?", (digest,)
++            ).fetchone()
++            if existing:
++                return self._candidate_from_row(existing)
++            candidate_id = new_id("strat")
++            con.execute(
++                "INSERT INTO strategy_candidates (id,name,family,parameters_json,config_hash,created_at,status) "
++                "VALUES (?,?,?,?,?,?,?)",
++                (candidate_id, name.strip(), family, json.dumps(canonical_params, sort_keys=True),
++                 digest, now, "RESEARCH_ONLY"),
++            )
++            row = con.execute(
++                "SELECT * FROM strategy_candidates WHERE id=?", (candidate_id,)
++            ).fetchone()
++        return self._candidate_from_row(row)
++
++    @staticmethod
++    def _candidate_from_row(row) -> StrategyCandidate:
++        return StrategyCandidate(
++            id=row["id"], name=row["name"], family=row["family"],
++            parameters=json.loads(row["parameters_json"]),
++            config_hash=row["config_hash"], created_at=row["created_at"],
++            status=row["status"],
++        )
++
++    def candidate(self, candidate_id: str) -> StrategyCandidate | None:
++        with self.db.connect() as con:
++            row = con.execute(
++                "SELECT * FROM strategy_candidates WHERE id=?", (candidate_id,)
++            ).fetchone()
++        return self._candidate_from_row(row) if row else None
++
++    def candidates(self) -> list:
++        with self.db.connect() as con:
++            rows = con.execute(
++                "SELECT * FROM strategy_candidates ORDER BY created_at,id"
++            ).fetchall()
++        return [self._candidate_from_row(row) for row in rows]
++
++    @staticmethod
++    def _validate_dataset(bars: list) -> tuple[str, str, str]:
++        if not isinstance(bars, (list, tuple)) or not bars:
++            raise ValidationError("bars deve ser lista nao-vazia")
++        if any(not isinstance(bar, Bar) for bar in bars):
++            raise ValidationError("todos os elementos devem ser Bar")
++        symbol = bars[0].symbol.strip().upper()
++        timeframe = bars[0].timeframe
++        asset_class = bars[0].asset_class
++        previous = None
++        payload = []
++        for bar in bars:
++            if (bar.symbol.strip().upper() != symbol or bar.timeframe != timeframe
++                    or bar.asset_class != asset_class):
++                raise ValidationError("dataset deve conter um unico simbolo/timeframe")
++            timestamp = bar.open_time.astimezone(timezone.utc).isoformat()
++            if previous is not None and timestamp <= previous:
++                raise ValidationError("bars devem estar estritamente ordenadas sem duplicatas")
++            previous = timestamp
++            payload.append({
++                "t": timestamp, "o": bar.open, "h": bar.high,
++                "l": bar.low, "c": bar.close, "v": bar.volume,
++                "asset_class": bar.asset_class, "adjusted": bar.adjusted,
++            })
++        return symbol, timeframe, config_hash(payload)
++
++    def evaluate(
++        self,
++        candidate_id: str,
++        bars: list,
++        wf_config: WFConfig,
++        *,
++        cost_model: CostModel | None = None,
++        initial_cash: float = 10_000.0,
++    ) -> StrategyExperiment:
++        candidate = self.candidate(candidate_id)
++        if candidate is None:
++            raise ValidationError(f"Candidato inexistente: {candidate_id}")
++        if not isinstance(wf_config, WFConfig):
++            raise ValidationError("wf_config deve ser WFConfig")
++        symbol, timeframe, dataset_hash = self._validate_dataset(bars)
++        strategy = self._build(candidate.family, candidate.parameters)
++        costs = cost_model or CostModel()
++        if not isinstance(costs, CostModel):
++            raise ValidationError("cost_model deve ser CostModel")
++        if isinstance(initial_cash, bool) or not isinstance(initial_cash, Real):
++            raise ValidationError("initial_cash deve ser numerico")
++        try:
++            initial_cash = float(initial_cash)
++        except (OverflowError, TypeError, ValueError):
++            raise ValidationError("initial_cash deve ser finito e positivo") from None
++        if not isfinite(initial_cash) or initial_cash <= 0:
++            raise ValidationError("initial_cash deve ser finito e positivo")
++
++        wf = run_walkforward(
++            strategy, list(bars), wf_config, symbol=symbol,
++            timeframe=timeframe, cost_model=costs, initial_cash=initial_cash,
++        )
++        test_returns = wf.test_returns()
++        window_count = len(test_returns)
++        positive_count = sum(1 for value in test_returns if value > 0)
++        positive_ratio = positive_count / window_count if window_count else 0.0
++        average_oos = sum(test_returns) / window_count if window_count else 0.0
++        worst_oos = min(test_returns) if test_returns else 0.0
++        metrics = {
++            "window_count": window_count,
++            "positive_windows": positive_count,
++            "positive_window_ratio": round(positive_ratio, 8),
++            "average_oos_return_percent": round(average_oos, 8),
++            "worst_oos_return_percent": round(worst_oos, 8),
++            "minimum_windows_required": self.minimum_windows,
++            "minimum_positive_ratio_required": self.minimum_positive_ratio,
++            "minimum_average_oos_return_required": self.minimum_average_oos_return,
++        }
++        if window_count < self.minimum_windows:
++            status = "INSUFFICIENT_EVIDENCE"
++        elif (positive_ratio < self.minimum_positive_ratio
++              or average_oos <= self.minimum_average_oos_return
++              or wf.warnings):
++            status = "REJECTED_BY_HEURISTIC"
++        else:
++            status = "REVIEW_REQUIRED"
++
++        protocol_config = {
++            "wf": {
++                "train_bars": wf_config.train_bars,
++                "test_bars": wf_config.test_bars,
++                "step_bars": wf_config.step_bars,
++                "stop_percent": wf_config.stop_percent,
++            },
++            "costs": costs.to_dict(),
++            "initial_cash": initial_cash,
++            "minimum_windows": self.minimum_windows,
++            "minimum_positive_ratio": self.minimum_positive_ratio,
++            "minimum_average_oos_return": self.minimum_average_oos_return,
++        }
++        protocol_hash = config_hash(protocol_config)
++        run_hash = config_hash({
++            "candidate_hash": candidate.config_hash,
++            "protocol_hash": protocol_hash,
++        })
++        now = datetime.now(timezone.utc).isoformat()
++        report = wf.to_dict()
++        with self.db.connect() as con:
++            con.execute("BEGIN IMMEDIATE")
++            existing = con.execute(
++                "SELECT * FROM strategy_experiments WHERE candidate_id=? AND symbol=? "
++                "AND timeframe=? AND dataset_hash=? AND config_hash=?",
++                (candidate_id, symbol, timeframe, dataset_hash, run_hash),
++            ).fetchone()
++            if existing:
++                return self._experiment_from_row(existing)
++            experiment_id = new_id("exp")
++            con.execute(
++                "INSERT INTO strategy_experiments (id,candidate_id,symbol,timeframe,dataset_hash,"
++                "config_hash,protocol_hash,status,metrics_json,walkforward_json,warnings_json,created_at) "
++                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
++                (experiment_id, candidate_id, symbol, timeframe, dataset_hash, run_hash,
++                 protocol_hash, status, json.dumps(metrics, sort_keys=True), json.dumps(report, sort_keys=True),
++                 json.dumps(wf.warnings, ensure_ascii=False), now),
++            )
++            row = con.execute(
++                "SELECT * FROM strategy_experiments WHERE id=?", (experiment_id,)
++            ).fetchone()
++        return self._experiment_from_row(row)
++
++    @staticmethod
++    def _experiment_from_row(row) -> StrategyExperiment:
++        return StrategyExperiment(
++            id=row["id"], candidate_id=row["candidate_id"], symbol=row["symbol"],
++            timeframe=row["timeframe"], dataset_hash=row["dataset_hash"],
++            config_hash=row["config_hash"], protocol_hash=row["protocol_hash"], status=row["status"],
++            metrics=json.loads(row["metrics_json"]),
++            walkforward=json.loads(row["walkforward_json"]),
++            warnings=tuple(json.loads(row["warnings_json"])),
++        )
++
++    def experiment(self, experiment_id: str) -> StrategyExperiment | None:
++        with self.db.connect() as con:
++            row = con.execute(
++                "SELECT * FROM strategy_experiments WHERE id=?", (experiment_id,)
++            ).fetchone()
++        return self._experiment_from_row(row) if row else None
++
++    def experiments(self, candidate_id: str | None = None) -> list:
++        sql = "SELECT * FROM strategy_experiments"
++        params: tuple = ()
++        if candidate_id is not None:
++            sql += " WHERE candidate_id=?"
++            params = (candidate_id,)
++        sql += " ORDER BY rowid"
++        with self.db.connect() as con:
++            rows = con.execute(sql, params).fetchall()
++        return [self._experiment_from_row(row) for row in rows]
++
++    def generate_grid(self, family: str, parameter_grid: dict, *,
++                      name_prefix: str | None = None, max_candidates: int = 128) -> list:
++        """Registra grade cartesiana limitada; nao escolhe vencedor automaticamente."""
++        if not isinstance(family, str) or family not in _FACTORIES:
++            raise ValidationError(f"Familia nao suportada: {family!r}")
++        if not isinstance(parameter_grid, dict) or not parameter_grid:
++            raise ValidationError("parameter_grid deve ser dicionario nao-vazio")
++        if name_prefix is not None and (not isinstance(name_prefix, str) or not name_prefix.strip()):
++            raise ValidationError("name_prefix deve ser texto nao-vazio ou None")
++        if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
++                or not 1 <= max_candidates <= 1000):
++            raise ValidationError("max_candidates deve estar entre 1 e 1000")
++        keys = sorted(parameter_grid)
++        values = []
++        combinations = 1
++        for key in keys:
++            choices = parameter_grid[key]
++            if not isinstance(choices, (list, tuple)) or not choices:
++                raise ValidationError(f"grade de {key} deve ser lista nao-vazia")
++            combinations *= len(choices)
++            if combinations > max_candidates:
++                raise ValidationError(
++                    f"grade produz {combinations} candidatos; limite={max_candidates}"
++                )
++            values.append(choices)
++        candidates = []
++        for index, choice in enumerate(itertools.product(*values), start=1):
++            parameters = dict(zip(keys, choice))
++            label = f"{name_prefix or family}_{index:03d}"
++            candidates.append(self.register_candidate(label, family, parameters))
++        return candidates
++
++    def compare(self, experiment_ids: list) -> list:
++        """Compara experiencias apenas quando dataset/timeframe/simbolo coincidem."""
++        if not isinstance(experiment_ids, list) or not experiment_ids:
++            raise ValidationError("experiment_ids deve ser lista nao-vazia")
++        if any(not isinstance(item, str) or not item.strip() for item in experiment_ids):
++            raise ValidationError("cada experiment_id deve ser texto nao-vazio")
++        if len(set(experiment_ids)) != len(experiment_ids):
++            raise ValidationError("experiment_ids duplicados")
++        found = [self.experiment(item) for item in experiment_ids]
++        if any(item is None for item in found):
++            raise ValidationError("uma ou mais experiencias nao existem")
++        identity = {(item.symbol, item.timeframe, item.dataset_hash, item.protocol_hash)
++                    for item in found}
++        if len(identity) != 1:
++            raise ValidationError(
++                "comparacao exige mesmo simbolo, timeframe, dataset, custos e protocolo walk-forward"
++            )
++        return sorted(
++            found,
++            key=lambda item: (
++                item.metrics["average_oos_return_percent"],
++                item.metrics["positive_window_ratio"],
++            ),
++            reverse=True,
++        )
+diff --git a/investai_quant/tests/test_lab.py b/investai_quant/tests/test_lab.py
+new file mode 100644
+index 0000000..be0fbc5
+--- /dev/null
++++ b/investai_quant/tests/test_lab.py
+@@ -0,0 +1,187 @@
++"""Testes do laboratorio de estrategias e reproducibilidade."""
++
++import tempfile
++import unittest
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++
++from investai_core.contracts import Bar
++from investai_core.errors import ValidationError
++from investai_core.storage import Database
++from investai_quant.lab import StrategyLab
++from investai_quant.walkforward import WFConfig
++
++UTC = timezone.utc
++START = datetime(2026, 1, 1, tzinfo=UTC)
++
++
++def rising_bars(n=100):
++    bars = []
++    price = 100.0
++    for i in range(n):
++        close = price + 0.5 + (i % 3) * 0.05
++        bars.append(Bar(
++            symbol="BTCUSDT", timeframe="1h",
++            open_time=START + timedelta(hours=i),
++            open=price, high=close + 0.2, low=price - 0.1,
++            close=close, volume=10.0,
++        ))
++        price = close
++    return bars
++
++
++class TestStrategyLab(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.lab = StrategyLab(Database(Path(self.tmp.name) / "lab.db"))
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def test_candidate_registry_is_idempotent_and_allowlisted(self):
++        first = self.lab.register_candidate("MA baseline", "ma_cross", {"fast": 3, "slow": 8})
++        second = self.lab.register_candidate("Different label", "ma_cross", {"slow": 8, "fast": 3})
++        self.assertEqual(first.id, second.id)
++        self.assertEqual(first.status, "RESEARCH_ONLY")
++        with self.assertRaises(ValidationError):
++            self.lab.register_candidate("Bad", "arbitrary.python.Class", {})
++        with self.assertRaises(ValidationError):
++            self.lab.register_candidate("Bad params", "ma_cross", {"fast": 20, "slow": 4})
++
++    def test_grid_is_capped_and_registers_distinct_candidates(self):
++        candidates = self.lab.generate_grid(
++            "ma_cross", {"fast": [3, 4], "slow": [8, 10]}, max_candidates=4
++        )
++        self.assertEqual(len(candidates), 4)
++        self.assertEqual(len({c.config_hash for c in candidates}), 4)
++        with self.assertRaises(ValidationError):
++            self.lab.generate_grid("ma_cross", {"fast": list(range(10)), "slow": [20]}, max_candidates=5)
++
++    def test_walkforward_experiment_is_persisted_and_idempotent(self):
++        candidate = self.lab.register_candidate("MA rising", "ma_cross", {"fast": 3, "slow": 8})
++        config = WFConfig(train_bars=30, test_bars=10)
++        bars = rising_bars(100)
++        first = self.lab.evaluate(candidate.id, bars, config)
++        second = self.lab.evaluate(candidate.id, bars, config)
++        self.assertEqual(first.id, second.id)
++        self.assertEqual(first.dataset_hash, second.dataset_hash)
++        self.assertEqual(first.execution, "DISABLED")
++        self.assertIn(first.status, {"REVIEW_REQUIRED", "REJECTED_BY_HEURISTIC", "INSUFFICIENT_EVIDENCE"})
++        self.assertEqual(first.walkforward["window_count"], 7)
++        self.assertEqual(len(first.dataset_hash), 64)
++        self.assertEqual(len(self.lab.experiments(candidate.id)), 1)
++
++    def test_insufficient_data_does_not_become_review_ready(self):
++        lab = StrategyLab(
++            Database(Path(self.tmp.name) / "small.db"), minimum_windows=4
++        )
++        candidate = lab.register_candidate("MA", "ma_cross", {"fast": 3, "slow": 8})
++        result = lab.evaluate(candidate.id, rising_bars(40), WFConfig(20, 10))
++        self.assertEqual(result.status, "INSUFFICIENT_EVIDENCE")
++
++    def test_dataset_rejects_mixed_symbol_and_duplicate_time(self):
++        candidate = self.lab.register_candidate("MA", "ma_cross", {"fast": 3, "slow": 8})
++        bars = rising_bars(60)
++        mixed = list(bars)
++        mixed[-1] = Bar(
++            symbol="ETHUSDT", timeframe="1h", open_time=mixed[-1].open_time,
++            open=mixed[-1].open, high=mixed[-1].high, low=mixed[-1].low,
++            close=mixed[-1].close, volume=mixed[-1].volume,
++        )
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate(candidate.id, mixed, WFConfig(20, 10))
++        duplicate = list(bars)
++        duplicate[-1] = duplicate[-2]
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate(candidate.id, duplicate, WFConfig(20, 10))
++
++    def test_compare_requires_identical_dataset(self):
++        a = self.lab.register_candidate("A", "ma_cross", {"fast": 3, "slow": 8})
++        b = self.lab.register_candidate("B", "rsi_reversion", {"period": 5})
++        config = WFConfig(30, 10)
++        bars = rising_bars(100)
++        ea = self.lab.evaluate(a.id, bars, config)
++        eb = self.lab.evaluate(b.id, bars, config)
++        ordered = self.lab.compare([ea.id, eb.id])
++        self.assertEqual({item.id for item in ordered}, {ea.id, eb.id})
++        other = self.lab.evaluate(a.id, rising_bars(101), config)
++        with self.assertRaises(ValidationError):
++            self.lab.compare([ea.id, other.id])
++        protocol_mismatch = self.lab.evaluate(a.id, bars, WFConfig(40, 10))
++        with self.assertRaises(ValidationError):
++            self.lab.compare([ea.id, protocol_mismatch.id])
++
++    def test_candidate_is_never_automatically_promoted(self):
++        candidate = self.lab.register_candidate("MA", "ma_cross", {"fast": 3, "slow": 8})
++        result = self.lab.evaluate(candidate.id, rising_bars(100), WFConfig(30, 10))
++        self.assertEqual(self.lab.candidate(candidate.id).status, "RESEARCH_ONLY")
++        self.assertEqual(result.to_dict()["promotion"], "NOT_AUTOMATICALLY_ALLOWED")
++
++    def test_candidate_and_experiment_validation_edges(self):
++        with self.assertRaises(ValueError):
++            StrategyLab(Database(Path(self.tmp.name) / "bad.db"), minimum_windows=True)
++        with self.assertRaises(ValueError):
++            StrategyLab(Database(Path(self.tmp.name) / "bad2.db"), minimum_positive_ratio=1.1)
++        with self.assertRaises(ValueError):
++            StrategyLab(Database(Path(self.tmp.name) / "bad3.db"), minimum_average_oos_return=float("nan"))
++        with self.assertRaises(ValidationError):
++            self.lab.register_candidate("x", [], {})
++        with self.assertRaises(ValidationError):
++            self.lab.register_candidate("x", "ma_cross", [])
++        with self.assertRaises(ValidationError):
++            self.lab.register_candidate("x", "ma_cross", {f"p{i}": i for i in range(17)})
++        with self.assertRaises(ValidationError):
++            self.lab.register_candidate("x", "ma_cross", {"fast": object()})
++
++    def test_grid_and_compare_input_validation(self):
++        with self.assertRaises(ValidationError):
++            self.lab.generate_grid("unknown", {"x": [1]})
++        with self.assertRaises(ValidationError):
++            self.lab.generate_grid("ma_cross", {})
++        with self.assertRaises(ValidationError):
++            self.lab.generate_grid("ma_cross", {"fast": []})
++        with self.assertRaises(ValidationError):
++            self.lab.generate_grid("ma_cross", {"fast": [3]}, max_candidates=0)
++        with self.assertRaises(ValidationError):
++            self.lab.generate_grid("ma_cross", {"fast": [3]}, name_prefix=[])
++        for ids in ([], ["same", "same"], ["unknown"], [object()]):
++            with self.subTest(ids=ids), self.assertRaises(ValidationError):
++                self.lab.compare(ids)
++
++    def test_evaluation_rejects_invalid_dataset_cost_and_cash(self):
++        candidate = self.lab.register_candidate("MA", "ma_cross", {"fast": 3, "slow": 8})
++        config = WFConfig(30, 10)
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate("missing", rising_bars(100), config)
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate(candidate.id, [object()], config)
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate(candidate.id, rising_bars(100), object())
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate(candidate.id, rising_bars(100), config, cost_model=object())
++        with self.assertRaises(ValidationError):
++            self.lab.evaluate(candidate.id, rising_bars(100), config, initial_cash=float("inf"))
++
++    def test_candidate_registration_is_atomic_under_concurrency(self):
++        from concurrent.futures import ThreadPoolExecutor
++        with ThreadPoolExecutor(max_workers=8) as pool:
++            candidates = list(pool.map(
++                lambda _: self.lab.register_candidate(
++                    "MA same", "ma_cross", {"fast": 3, "slow": 8}
++                ), range(16)
++            ))
++        self.assertEqual(len({candidate.id for candidate in candidates}), 1)
++        self.assertEqual(len(self.lab.candidates()), 1)
++
++
++    def test_experiment_creation_is_idempotent_under_concurrency(self):
++        from concurrent.futures import ThreadPoolExecutor
++        candidate = self.lab.register_candidate("MA", "ma_cross", {"fast": 3, "slow": 8})
++        bars = rising_bars(100)
++        config = WFConfig(30, 10)
++        with ThreadPoolExecutor(max_workers=6) as pool:
++            results = list(pool.map(
++                lambda _: self.lab.evaluate(candidate.id, bars, config), range(12)
++            ))
++        self.assertEqual(len({item.id for item in results}), 1)
++        self.assertEqual(len(self.lab.experiments(candidate.id)), 1)
+diff --git a/pyproject.toml b/pyproject.toml
+index a6fcc49..a0a8fc8 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "invest-ai"
+-version = "0.4.0"
++version = "0.5.0"
+ description = "Plataforma modular de pesquisa quantitativa, dados e risco em modo de simulacao"
+ requires-python = ">=3.11"
+ readme = "README.md"
+@@ -13,6 +13,7 @@ testpaths = [
+   "investai_quant/tests",
+   "investai_risk/tests",
+   "investai_brain/tests",
++  "investai_orchestrator/tests",
+   "tests_integration",
+ ]
+ pythonpath = ["."]
+@@ -26,6 +27,7 @@ source = [
+   "investai_quant",
+   "investai_risk",
+   "investai_brain",
++  "investai_orchestrator",
+ ]
+ omit = ["*/tests/*", "*/__pycache__/*"]
+ 
+diff --git a/scripts/run_quality.sh b/scripts/run_quality.sh
+index 8de2714..d29a1af 100755
+--- a/scripts/run_quality.sh
++++ b/scripts/run_quality.sh
+@@ -19,7 +19,7 @@ printf '\n== Compilacao ==\n'
+ "$PYTHON_BIN" -m compileall -q \
+   core config markets simulation tests \
+   investai_core investai_data investai_quant investai_risk investai_brain \
+-  tests_integration
++  investai_orchestrator tests_integration
+ 
+ printf '\n== Suite completa ==\n'
+ if [[ "${1:-}" == "--coverage" ]]; then

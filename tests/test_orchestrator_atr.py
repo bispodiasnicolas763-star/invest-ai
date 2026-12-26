@@ -2,7 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
-
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -143,20 +143,30 @@ class TestOrchestratorATR(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "test.db"
 
-            with sqlite3.connect(database) as db:
-                db.execute("""
-                    CREATE TABLE decisions (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        asset TEXT NOT NULL,
-                        action TEXT NOT NULL,
-                        reason TEXT,
-                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
+            with closing(sqlite3.connect(database)) as db:
+                with db:
+                    db.execute("""
+                        CREATE TABLE decisions (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            asset TEXT NOT NULL,
+                            action TEXT NOT NULL,
+                            reason TEXT,
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )
+                    """)
+
+            @contextmanager
+            def temporary_connect():
+                connection = sqlite3.connect(database)
+                try:
+                    with connection:
+                        yield connection
+                finally:
+                    connection.close()
 
             with patch(
                 "core.orchestrator.engine.connect",
-                side_effect=lambda: sqlite3.connect(database),
+                side_effect=temporary_connect,
             ):
                 record_id = self.orchestrator.register_decision(
                     "BTCUSDT",
@@ -164,7 +174,7 @@ class TestOrchestratorATR(unittest.TestCase):
                     analysis,
                 )
 
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db:
                 row = db.execute(
                     "SELECT reason FROM decisions WHERE id = ?",
                     (record_id,),

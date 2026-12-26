@@ -1,5 +1,6 @@
 import sqlite3
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 
 from core.intelligence.strategy import StrategyLab
@@ -19,7 +20,7 @@ lab = StrategyLab()
 def get_closed_prices(asset):
     now = int(time.time() * 1000)
 
-    with sqlite3.connect(DB) as db:
+    with closing(sqlite3.connect(DB)) as db:
         rows = db.execute("""
             SELECT close, open_time
             FROM market_candles

@@ -1,0 +1,2598 @@
+diff -ruN a/CHANGELOG.md b/CHANGELOG.md
+--- a/CHANGELOG.md	2026-12-25 23:32:32.921825262 +0000
++++ b/CHANGELOG.md	2026-12-25 23:53:56.305341617 +0000
+@@ -1,3 +1,16 @@
++# Changelog
++
++## 0.7.0 — contrato consultivo ORCHESTRATOR ↔ RISK (25/12/2026)
++
++- `investai_core.risk_contracts` define contrato tipado/versionado `1.0` para pedidos e resultados consultivos de risco; snapshots e posicoes sao congelados para evitar mutacao entre camadas.
++- `SimulationEngine.get_portfolio_risk_snapshot()` fornece leitura consistente de conta, caixa, posicoes abertas e politica hasheada em uma transacao SQLite somente-leitura. Snapshot e informativo e pode ficar obsoleto; a abertura continua revalidando tudo no `BEGIN IMMEDIATE` final.
++- `PortfolioRiskAdvisory` vincula a politica ao `account_id`, recalcula SHA-256, verifica a idade do snapshot e retorna `ASSESSED`, `BLOCKED` ou `NOT_ASSESSED`. Nao emite autorizacao, nao consome nonce e nao abre posicoes.
++- `SimulationRiskRequestBuilder` exige sizing explicito e nao inventa notional/risco; recusa snapshots incompatíveis ou fora do modo `DISABLED`.
++- ORCHESTRATOR recebe provider/assessor por injecao, valida contexto (conta, ativo, estrategia, timeframe, sinal, preco, request ID e hash), regista resultado por estrategia e degrada falhas para `NOT_ASSESSED`.
++- A matriz de dependencias garante que o runtime do ORCHESTRATOR depende apenas dos contratos compartilhados do CORE; nao importa diretamente RISK, SIMULATION ou adaptadores legados.
++- Ajuste no calculador de exposicao para aceitar `Mapping` imutavel, permitindo avaliar snapshots congelados sem enfraquecer a protecao contra mutacao.
++
++Limites: a avaliacao do ORCHESTRATOR e consultiva e nao pode autorizar ou substituir o enforcement transacional do `SimulationEngine`. O sizer precisa ser fornecido explicitamente e calibrado pelo operador; resultados podem ficar desatualizados imediatamente apos a leitura. Sem validacao nativa Termux/Android nesta sessao.
+ ## 0.6.0 — risco transacional e validacao quantitativa (25/12/2026)
+ 
+ - `SimulationEngine` agora pode aplicar `PortfolioLimits` dentro da mesma transacao `BEGIN IMMEDIATE` da abertura simulada, usando snapshot lido na conexao que grava nonce, caixa, posicao e evento.
+@@ -10,9 +23,6 @@
+ - Novos testes de integracao, validacao estatistica, persistencia/imutabilidade de politica e auditoria de reconciliacao.
+ 
+ Limites: a politica de portfolio e opcional e precisa ser configurada por conta; a migracao/alteracao de politica exige procedimento explicito. A comparacao estatistica e exploratoria, sensivel a janela e tamanho do bloco, e nao substitui SPA/Reality Check, validacao em outros regimes/mercados ou revisao independente. O ORCHESTRATOR continua sem autoridade para autorizar operacoes e declara `NOT_ASSESSED`. Sem validacao nativa em Termux/Android nesta sessao.
+-
+-# Changelog
+-
+ ## 0.5.0 — orquestracao, conhecimento governado e Strategy Lab (25/12/2026)
+ 
+ - Novo `investai_orchestrator`: pipeline analitico DATA → QUANT → BRAIN, isolamento de falhas por ativo, eventos rastreaveis, validacao de barras e relatorios serializaveis.
+@@ -25,7 +35,6 @@
+ - Testes de integracao DATA/QUANT/BRAIN, falhas isoladas, contratos invalidos, concorrencia, governanca da KB, validacao temporal, anti-leakage e nao-promocao.
+ 
+ Limites: o orquestrador ainda nao chama o Risk Gate nem integra os novos limites multidimensionais dentro de uma transacao de abertura; apenas explicita que risco nao foi avaliado. O Strategy Lab usa bibliotecas de estrategia allowlisted e walk-forward existente; nao executa nested/purged cross-validation nem controla por si so o vies de multiplos testes. `REVIEW_REQUIRED` e somente uma classificacao heuristica de pesquisa, nunca autorizacao de operacao.
+-
+ ## 0.4.0 — limites multidimensionais de carteira (25/12/2026)
+ 
+ - Risk PortfolioLimits agora aceita tetos por classe de ativo, setor, moeda e fator.
+@@ -37,7 +46,6 @@
+ - Fuzz deterministico de 750 linhas OHLCV adversariais.
+ 
+ Limite: permanece um pre-flight read-only. O SimulationEngine nao invoca automaticamente estes limites; enforce atomico requer metadados versionados dentro da transacao de abertura.
+-
+ ## 0.3.0 — ingestao incremental e backtest multiativo (25/12/2026)
+ 
+ - Ingestao incremental por fonte/simbolo/timeframe com checkpoint SQLite.
+@@ -48,7 +56,6 @@
+ - Backtest multiativo experimental com caixa compartilhado, LONG/SHORT 1:1, stops, limite por posicao, teto de exposicao bruta e maximo de posicoes.
+ 
+ Limites: sem cursor universal de historico, WebSocket, rate-limit distribuido, calendario de sessoes, custos por classe/venue, FX, borrow/funding ou liquidacao. Sem execucao financeira real.
+-
+ ## 0.2.0 — continuidade tecnica (25/12/2026)
+ 
+ - Endurecimento de validacao numerica dos indicadores, metricas e camada consultiva.
+diff -ruN a/ENTREGA.md b/ENTREGA.md
+--- a/ENTREGA.md	2026-12-25 23:33:51.272187091 +0000
++++ b/ENTREGA.md	2026-12-25 23:47:52.513469077 +0000
+@@ -1,38 +1,30 @@
+-# Entrega consolidada — INVEST AI 0.6.0
++# Entrega consolidada — INVEST AI 0.7.0
+ 
+ **Data:** 25/12/2026 | **Estado:** SIMULATION / advisory-only.
+ 
+ ## Escopo
+ 
+-Incremento sobre a base 0.5.0, preservada separadamente. Esta release fecha a integração transacional opcional dos limites multidimensionais de carteira no motor de simulação, acrescenta auditoria de reconciliação e testes de crash no fechamento e endurece o Strategy Lab com purge/embargo, nested walk-forward e comparação exploratória com circular block bootstrap + Holm.
++Incremento sobre a base 0.6.0, preservada separadamente. Esta release introduz o contrato tipado/versionado CORE para pedidos e resultados consultivos de risco, snapshot SQLite consistente, avaliação advisory vinculada a conta/política e integração via adapters no ORCHESTRATOR.
+ 
+ ## Recursos entregues
+ 
+-- `SimulationEngine` verifica limites configurados por conta no mesmo `BEGIN IMMEDIATE` da abertura; violações revertem nonce, caixa, posição e eventos.
+-- Política e metadados persistidos por conta, hash SHA-256 verificado no reinício e divergência de configuração recusada.
+-- `audit_state()` somente-leitura para SQLite, foreign keys, caixa, reservas, eventos e autorizações.
+-- Crash/restart no fechamento simulado validado em subprocesso em dois pontos críticos.
+-- `WFConfig` com purge/embargo e hashes de protocolo.
+-- `StrategyLab.evaluate_nested()` com seleção interna e teste externo intocado.
+-- `StrategyLab.compare_experiments()` com circular block bootstrap, correção Holm, compatibilidade de coorte e amostra mínima.
++- `RiskAssessmentRequest` e `RiskAssessmentResult`, contrato 1.0 com validação, snapshots imutáveis e garantia explícita `authorization_issued=False` / `execution=DISABLED`.
++- `SimulationEngine.get_portfolio_risk_snapshot()` lê conta, caixa, posições abertas e política hasheada em transação SQLite somente-leitura.
++- `PortfolioRiskAdvisory` recalcula SHA-256, vincula a política ao `account_id`, verifica idade do snapshot e retorna `ASSESSED`, `BLOCKED` ou `NOT_ASSESSED`.
++- `SimulationRiskRequestBuilder` exige sizing externo explícito e não presume quantidade, notional ou risco.
++- `AnalysisOrchestrator` aceita adapters injetados; valida correspondência do ativo, estratégia, ação, timeframe, força do sinal, preço, request ID, conta e hash. Falhas são degradadas para `NOT_ASSESSED`.
++- Matriz de dependências mantém runtime ORCHESTRATOR desacoplado de RISK, SIMULATION e módulos legados; os contratos compartilhados ficam no CORE.
++- Calculador de exposição reconhece `Mapping` imutável para operar com snapshots congelados.
++
++## Segurança e limites
++
++- `ASSESSED` é apenas uma avaliação consultiva do snapshot, não autorização para operar.
++- A fotografia pode ficar obsoleta logo após a leitura; o `SimulationEngine` reavalia os limites dentro da transação final de abertura.
++- A política multidimensional permanece opcional por conta para compatibilidade; mudança da política continua exigindo migração explícita.
++- O sizer deve ser configurado e validado pelo operador; a biblioteca não inventa parâmetros de sizing.
++- Sem credenciais de corretora, ordens reais, paper trading conectado ou alteração no GitHub.
++- Validação desta sessão em Linux x86_64; ainda é necessária a execução nativa em Termux/Android.
+ 
+ ## Validação
+ 
+-Os resultados finais reproduzidos, cobertura, comandos, ambiente e limitações estão em `TEST_RESULTS.txt`. A release só deve ser instalada depois de preservar backup da versão Termux e validar o banco de dados em cópia separada.
+-
+-A validação disponível nesta sessão é Linux x86_64; não equivale a teste nativo Termux/Android. A aplicação continua SIMULATION/advisory-only.
+-
+-## Compatibilidade e segurança
+-
+-- Risk Gate HMAC legado permanece obrigatório.
+-- A política multidimensional é opcional por conta para não alterar comportamento de contas legadas. A configuração é persistida; alterações futuras exigem migração explícita. Não há migrador automático nesta release.
+-- ORCHESTRATOR continua sem autoridade de autorização (`NOT_ASSESSED`).
+-- Nenhum broker, credencial ou envio de ordem real é habilitado.
+-- Sem commit, push ou merge no GitHub.
+-
+-## Arquivos
+-
+-- `PATCH_0_6_0.diff`: atualização incremental sobre a base 0.5.0.
+-- `MANIFEST.sha256`: hashes dos arquivos entregues (exceto o próprio manifesto e artefatos gerados de patch/arquivo compactado, conforme relatório).
+-- `TEST_RESULTS.txt`: resultados reproduzidos.
+-- `RELATORIO_ETAPA_0_6.md`: relatório técnico e limitações.
++Os resultados reproduzidos, cobertura, comandos, ambiente e limitações estão em `TEST_RESULTS.txt`. O arquivo `PATCH_0_7_0.diff` aplica incrementalmente sobre a base 0.6.0; `MANIFEST.sha256` permite verificar a árvore entregue.
+diff -ruN a/MANIFEST.sha256 b/MANIFEST.sha256
+--- a/MANIFEST.sha256	2026-12-25 23:40:24.935249001 +0000
++++ b/MANIFEST.sha256	2026-12-25 23:55:47.879113097 +0000
+@@ -1,217 +1,224 @@
+-efe26955c6db672180c4cfef071fa704020ed7defbb69d2ad33c8edb72f0ad6b  ./.github/workflows/quality.yml
+-149a587bd62f368d4e6d7ce9b9cb0db8c34921825bf49fa81a0fc1ab70b84737  ./.gitignore
+-bc49115c33edf2733bf7617d640a0be94f32580dd43f156671103dc862ec2c66  ./CHANGELOG.md
+-c1aef16f695d8cf91590d9ab424b77f8efdce966b90a733b75fc9db911287669  ./ENTREGA.md
+-e22033826578745618bffd83d9bc111567244214e76b4e3e32ea7df5bad23406  ./PACOTES_MODULARES.md
+-b55fb7222749c195a473c5018d89e35624aa7a31a50bb4892bbdf03ea25f141c  ./PATCH_0_5_0.diff
+-ebf9fe430d2a33e335568b8ec3b9d619a753c98b2899ae30df5315db3a65ac9a  ./PATCH_FULL_PROGRESS.diff
+-fc1b58248b02d5373a700a9edfc47a6a4def2dd8ccc24ca02405e0247570ffa8  ./PATCH_NEXT_STAGE.diff
+-2a2ceefa2c8e62f840f9396e097eb5bbdf1ac72fc7bde300e0ff19239b293a1e  ./README.md
+-a868823903ab6738418ec7239bf30ae5cf447ff7f63959bebe61fe5d5b1b9fb6  ./RELATORIO_ETAPA_0_4.md
+-e887ec912c1c7d30e2c2e705297a6cbc0c1523625fb05f3ba07b7de7949f98ec  ./RELATORIO_ETAPA_0_5.md
+-d99bfa98e445a151ccbf35ad9d168078ab4a2a420dc460e9e3cd45fdf514d01b  ./RELATORIO_ETAPA_0_6.md
+-10c2e06c925ddea4b65bc67c7854773730f8b9150a23b6491f27e05e1189245e  ./RELATORIO_FINAL_RISK_GATE.md
+-087c0b21a01e9e4245bf0b7cfabc04be0d8e1c64aacf94e840235a5f9b28f796  ./RELATORIO_PROGRESSO_INTEGRAL.md
+-5262572553808b63728a0265dc38156bec918698b4395e2e3c01dd3f100e0d2c  ./RELATORIO_RISK_GATE.md
+-ccc4aab15b63f7d38b13e2c0b1b6cfd0d309e5919f9a4c6e693cac43e4a1a24e  ./SECURITY.md
+-4064df433ca3f0eed47fff0409b01ff91ddf4047878b31d2b6d1ef501f6fb375  ./TEST_RESULTS.txt
+-e2bcfa80553ead78c3e82b94fdbcebbb6d1ce60bd0cdf82c865c5772cb714362  ./backups/continued_progress_pre_2026-12-25/audit.py
+-2d56912d8c0aca2121cf22e5da55e720c30fb9a11b3a142d1a97ac3f35805566  ./backups/continued_progress_pre_2026-12-25/authorization.py
+-4d1ec812edbbc115bcbe9ced1e36a19acec2e796526859ddd4db6c134eb4da59  ./backups/continued_progress_pre_2026-12-25/backtest.py
+-f046213eb0bc17a879efa493b3e26716fef89bf02ba01790dc48d9e7b0e90b4f  ./backups/continued_progress_pre_2026-12-25/contracts.py
+-fc75c7c02a6e22892eacee5c9729694d04bb61f93affa01879b1e8593251b7fe  ./backups/continued_progress_pre_2026-12-25/costs.py
+-0fc7f9925a9d29f894accc9ffd43dd6126e95eac5d8eb04a11bc8ba1960a7bbe  ./backups/continued_progress_pre_2026-12-25/portfolio.py
+-d12d561cf8fb72666defcf405dc1e5be7420b7a0aa9c962cad31b76d4741ac31  ./backups/continued_progress_pre_2026-12-25/sizing.py
+-fe2f20d10b5fec5772379bc95e2e1b3ffc2c6a8b75803fe84779132d78566375  ./backups/continued_progress_pre_2026-12-25/strategies.py
+-b5624571343291ba3f86946e6ce2a5fd7b20512afecd73af7891c92fc2725de5  ./backups/continued_progress_pre_2026-12-25/test_audit.py
+-5f347b6a4e72e349861257889fb28887373c05778758e0f238bde5d6cd4a7e41  ./backups/continued_progress_pre_2026-12-25/test_authorization.py
+-53cae48cc4183be6e456dc991b506b95a57b859c1b60eddafee9b1ad43e3f4ec  ./backups/continued_progress_pre_2026-12-25/test_backtest.py
+-e815e87da51ea3a0ff1a388447dbdc04bc62c77e6cbe8dd43a8201f07edfbb27  ./backups/continued_progress_pre_2026-12-25/test_sizing.py
+-d6a87e73b85556d21bdaf4e75a5b5792a6f1be4b9dd14c448ea6c87ddb8cd598  ./backups/continued_progress_pre_2026-12-25/test_strategies.py
+-aa95acae389c5c5c329f75f46828cc4e6ca3498d8d7680f9c3b6c1644dbb9f7a  ./backups/continued_progress_pre_2026-12-25/test_validators.py
+-50a0d982f3282abe5cb0a9848aabf5558dae1c4d9ea758eb1b1ba70a8ac19005  ./backups/continued_progress_pre_2026-12-25/test_walkforward.py
+-268063ec542d1f89bc0376136471ebac76d66a90c7483fa34e6546765e993959  ./backups/continued_progress_pre_2026-12-25/validators.py
+-a5cc89d41c2f40242b57d643dbef51f3fc57b3570b4c6734c2dd3f087a0021c3  ./backups/continued_progress_pre_2026-12-25/walkforward.py
+-edd128fd205529b65b9a0851af7f1bb9b28921acbb0e55cff88b9f1e44246648  ./backups/next_stage_pre_2026-12-25/.gitignore
+-6184400ae715ffa6b92934a443b105fcc11069bcc827f754e7e1794f79db3fb3  ./backups/next_stage_pre_2026-12-25/CHANGELOG.md
+-f3b659f2ed69d792c1c5becfd071e523793366224b6ba224da23f46c9c99f6a5  ./backups/next_stage_pre_2026-12-25/ENTREGA.md
+-dcfe0fd737ed8d7a5e588de8cd101ca33483279f45bbeb505626c968a4b0bc3b  ./backups/next_stage_pre_2026-12-25/README.md
+-e68c03e81d34903e58530b9ccd8f13a821460a0ce7e357e09b77a1b03577c6c3  ./backups/next_stage_pre_2026-12-25/TEST_RESULTS.txt
+-f90322f4e98d358cbb071c2ed5bf123d9f3bead690460d6dcaf67e5fca34a543  ./backups/next_stage_pre_2026-12-25/docs/ARCHITECTURE_STATUS.md
+-3eb043445fb8e862e9b141cb6eb0bb6b559126dda5b14afc7207e3481a6afc29  ./backups/next_stage_pre_2026-12-25/docs/ROADMAP.md
+-ab299a9acb9f21f6a4497cba77601ee22ae2722c037ee17129ea441003780693  ./backups/next_stage_pre_2026-12-25/investai_data/README.md
+-9b147e402366345014d9e3502ecf0e2158eebe3b36a251dcd8f1cc6185c0b949  ./backups/next_stage_pre_2026-12-25/investai_data/__init__.py
+-749fb795e1677d343990f7b05353f8a3ad21ad12c399023e2fd53c68b9607e8c  ./backups/next_stage_pre_2026-12-25/investai_data/candles.py
+-bb015bceb137c1b9ebb3c9beb53fce15eac5a8206dda4308696e3e78cf0be14e  ./backups/next_stage_pre_2026-12-25/investai_quant/README.md
+-04d39f1ffc956ced9535c4faeb0a05aa8efbb4d88294b81a5e17064ef739f43a  ./backups/next_stage_pre_2026-12-25/investai_quant/__init__.py
+-174244e16d22eb28cad2f8361ea2ccfc6bd40e98ea27953857f233160eab06f8  ./backups/next_stage_pre_2026-12-25/investai_risk/README.md
+-ab2aed6a32d9b674b3080974fc4570afed2282c3bf13b4602b0ed363307a47d4  ./backups/next_stage_pre_2026-12-25/investai_risk/portfolio.py
+-27d588f17c8a40526264510c20a8ee1246c4be2291e46e2e635a538f489b362d  ./backups/next_stage_pre_2026-12-25/investai_risk/tests/test_portfolio.py
+-f6271dcc08934b8598a4ead9c9dbd54a4cc469f18bd7660cb8bf5d56494bf4a8  ./backups/next_stage_pre_2026-12-25/pyproject.toml
+-cfa352ac49596d3d9ef3d3d78c410b6ce64833a5e1f72ffb6c8b2d65a5a2e9b8  ./backups/next_stage_pre_2026-12-25/tests_integration/test_data_quant_risk.py
+-a51010c79fe48f2fa4cea66b550e870f78c7d26b4ece4d1d7841b935c4a1e29a  ./backups/risk_gate_pre_hardening/core/risk/manager.py
+-c7f07a2f1b04775f08adc625c9589db0eb84a7205d40be94b35c2f0fd437f582  ./backups/risk_gate_pre_hardening/simulation/engine.py
+-e89dfb25b5e98f4e41e655b68b9dbd81936e284aab4a45144203e5f6dfbdac5f  ./backups/risk_gate_pre_hardening/tests/test_risk_gate.py
+-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./config/__init__.py
+-3a82d217294943c865b1de8be02f2e1d4960879a7c4179647024ee0548327430  ./config/settings.py
+-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/__init__.py
+-ff892346b9e7740ca591be9236b87f32f729469f3fed6fd4412a534b247b362a  ./core/database.py
+-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/decision/__init__.py
+-e965f4d1a90aa3eef37dd2d7218454ce9b789edaa88ef968826956b8bcfcc837  ./core/decision/engine.py
+-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/intelligence/__init__.py
+-4d13fa05a0bd2df7cdf77d22ee512a98dba940783777beb183b77c28204f89bd  ./core/intelligence/atr.py
+-d14a7f6408ff24a19fb34657212691d0a9161abf873ff33b151063dc774e4473  ./core/intelligence/market.py
+-3dea74b6f68b8f96af64c90ec243b4f17d9d1d9a2ce91f0945284949ff4baaf6  ./core/intelligence/strategy.py
+-239f6eaec4341953f5e7c655d14dbfb031dcd376fe3914b894bc8409c5a0888f  ./core/orchestrator/__init__.py
+-514989e60b743627770e7e8bb84ff3681be924db5f610b2097aea3563e61262f  ./core/orchestrator/engine.py
+-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/risk/__init__.py
+-992dd546f7d50cc00d0879b8ae1abc2942dcbbc134d395fe0dda2dc2016a3cd9  ./core/risk/manager.py
+-5e6353b6e30e931f9c6bd09a9c95174ae2602a3997d002f62319191f5415fb45  ./docs/ARCHITECTURE_STATUS.md
+-0db3ed2fd17adbdac9dff6f2283be49529c5d950415f720d13a07f2a97d04e04  ./docs/ROADMAP.md
+-969db5d0675c5790a3b28f15b63700d614d9d791cc750445e2f5e6318805211f  ./docs/TERMUX_VALIDATION.md
+-d2faa16615852d3f426c5d7e985e70918990eae7197bb3858b464e306130543b  ./investai_brain/README.md
+-8c97ff8bc7231ba668970e4808ecea955963e5846ad31ade57ab32ea8217ee0a  ./investai_brain/REPORT.md
+-4d18dbee0edabf7647c5c62a2576adc865f387321ce137a2dc01ce415d6c888c  ./investai_brain/__init__.py
+-facf8e03f3d2c3364c5e50472cb8d043a0bcd5656f5930e4a4e3f00c4ced32dc  ./investai_brain/advisor.py
+-48d64a76bc07239bbaadc382a95102a0c7ab6aec84ae26102745ca7eed220110  ./investai_brain/evidence.py
+-ab532f607bec4f1a28c8048dfa6da5b88672175a8ba994a928e6d8e7d08797d2  ./investai_brain/guardrail.py
+-108623cab740a193b30f865c4e70d47e3fdade95296595ed11efc31b33c42d56  ./investai_brain/knowledge.py
+-ea2bd0f8e2ca60b0dc3fc5a800b8032b9a063deb52ea007b70a5d0ae8f5d167a  ./investai_brain/learning.py
+-9dfeff5d5fe14096acb78fff5c244158b7b63fe23713747c60fbaae35f8566f5  ./investai_brain/memory.py
+-05fb89397abb9658a85f93056361310b0e8ff4d1a8bc2c7204402316e85eed77  ./investai_brain/model_management.py
+-9f08622bb4032e02606426c095c56e699af18d16e374e67113115d935581b4f0  ./investai_brain/rag.py
+-42ced2e1cb2bfb68af4cac05bd229fcc74a0a68e77516c2b5508196a3b474a31  ./investai_brain/requirements.txt
+-013483a26752415fb78e31a92e7abc73733cb0df2c971c69284865b4fc9f74a5  ./investai_brain/research.py
+-543152073d6d786bc102bb9fac43e34298cb50dfe21a0d9fc3db61efdeb99a89  ./investai_brain/tests/__init__.py
+-54e1eeeafb6fa03fc5304e7510163ce091b6a4e318be43f378bb0ecc6a44377f  ./investai_brain/tests/test_advisor.py
+-ab2496ec51d8594178ce6e01a5ea8fbd695b7e0f6f2823ab306fc404f557ed48  ./investai_brain/tests/test_evidence_learning.py
+-3b6b2e9011f3b147f0c0f09dd4f4178afe47e083afedad96f296183475fee46a  ./investai_brain/tests/test_guardrail.py
+-f06a6a10c4f244f0023a288a288dce44811c9e2c5f6879507836a09bf34b5ea1  ./investai_brain/tests/test_knowledge_rag.py
+-b07f292b91d8bf083fa68ce89c9e8c65dc8908f8d139d622af4cadfcd573571d  ./investai_brain/tests/test_memory_research.py
+-12a57426a15648b0b9ce16145e1408b1dd2a39a8a8c7e504d4974907c8b5ba65  ./investai_core/README.md
+-683e86fcfaa5de8535370dae0c1bb8ec6f2c3972fe2e039fbc7b5fb7f414f492  ./investai_core/REPORT.md
+-1faf06e8a959b6b5feaf1ecf851888e3fc6252f079b8415b20c3327b4e355c29  ./investai_core/__init__.py
+-f0b179c3cc8431d48bb4d423e979a638eaa87e177ec5eb326900130286d58b8d  ./investai_core/clock.py
+-7014af9b4ffb161f7395b44255ebab300226d344e007a3a7fdb764ae386c7104  ./investai_core/config.py
+-26420b296447834655ca029454e93a27c79dd982b1a5c75aa99f744b2e1aa129  ./investai_core/contracts.py
+-797b13e15cb8bdc1d1159c0ef4d4f3c5ddfee8ab88612b4a1f70bc19cd24b78a  ./investai_core/errors.py
+-c325993709975e79975d9f6e8a6ec3e3410b6390a983409936f7d20242efc8ae  ./investai_core/ids.py
+-5fc86f392e78ed61a69d1b6a1b77dabca6584b75a7745cbf9c10e7709f22b889  ./investai_core/logging.py
+-ab24b8e5686c769757aa245ae3fa8001a06bff6ac5035c56869371e9a769a73c  ./investai_core/migrations/0001_init.sql
+-0b1a43932a421cdb3b0e4110b39001372ec15b59f423e728b6e13548cdeaa465  ./investai_core/monitoring.py
+-6ec73ced050c2526ae239818b3b6caad27523cdd1e145a84fd95e13091801e73  ./investai_core/requirements.txt
+-e3db2685735d55051d58a789df3f394769efa1131ad0dc1d6a6739fe0e6d088f  ./investai_core/storage.py
+-6ab4395ede5c35f613d235cc62951baf1fb38308f0d94b7cb93f1f63c16c3b30  ./investai_core/tests/__init__.py
+-c2f8f0b2f19aa3141f4cc1ebadeaa1d3db52ba18f306e255dac50ef65b03226a  ./investai_core/tests/test_config.py
+-53af637362e5e6bc429413d19056f2b6c6bffa9316f86f19e0bb6e8edbfbba0e  ./investai_core/tests/test_contracts.py
+-65658161d34447c833f053e988ab0ca743adbf547f857f31918c1e0dc9bb6d8a  ./investai_core/tests/test_logging_clock_ids.py
+-0d048bcc904354c0de2f2d42bf0cac0ce45a5cd92622c21175af9db7bfe5a8f2  ./investai_core/tests/test_monitoring.py
+-c41b3ccda0099117efd1f85e5c1a825e9c663cbde92f84cd2b714a5721035be0  ./investai_core/tests/test_storage.py
+-bdacec5008ea0f85159c22e235b0ed2cb8995bc200e1eafab2b0a9b7d9a85d05  ./investai_data/README.md
+-757815fc346b22e8d0e533d8445f6feb1dd14c3c36fcf4f0feb9d81426d08e2a  ./investai_data/REPORT.md
+-6bc09cd01392d01592b9872562ada25c56484d396652c9296e590584b6218aee  ./investai_data/__init__.py
+-17a519bf53c5bf2741e41532301a881e031d0d733da49992c2d354ac3d2b9ff7  ./investai_data/candles.py
+-c6133036db6512e0f326503d5c0df846554c435343667de6df9d5392d0176d1b  ./investai_data/ingest.py
+-dfaf8ff9fdae22f556012437f0090a59360d9a3bdb2645f30ce7d0271016fbe9  ./investai_data/normalize.py
+-3cf624371332aad3e252510476108312a0d9aa48d04393fc1de86cc25efee762  ./investai_data/provider.py
+-695bd037c268302316b73bbef27f1e4dfb58ac8b75fa73c555ef177eca8c82a5  ./investai_data/requirements.txt
+-ef480fd821308a77431dd6919b2c49c4fc2e97d0f4ef83e840d84ad8862e4028  ./investai_data/service.py
+-6899f7581c02fae4756f7dcaf1b07ea9b1958710abd7d12f1b2dbe6dfdf7384d  ./investai_data/sources/__init__.py
+-667dee83d71151d4a6b5843fe0a4637f4e46ffb85807a5dc699548d35fa23f9c  ./investai_data/sources/_http.py
+-66c9d2c00a9faf9a5ecce62c4be447260c19102c3ac7c426dc81ab024ab0ec52  ./investai_data/sources/binance.py
+-5071fb6d5bc9fe316d53bfe282e47d095105c9cd6ef6720a7ac7b57639ea5782  ./investai_data/sources/csv_history.py
+-fcc916152451970f098f3e50cd8ccafa7b5968d0c2dd5f6d5bb7156c2b630f17  ./investai_data/sources/kucoin.py
+-c7b75cc9503a4dce85a857e8774cdede0091f83957170b0eeef9c89395fb591b  ./investai_data/sources/synthetic.py
+-3f5b498ac2f659dcffe81b69d96c19f04be68062f858b37c6921363f69318fb6  ./investai_data/tests/__init__.py
+-75dee1256093ebaf5418cbc2ebbefcf801c76975272445daacf5f72b1792e54c  ./investai_data/tests/test_candles.py
+-fe96930029bad66db36f5f39174cded132b81e27c5d52674c6707a8123913270  ./investai_data/tests/test_csv_history.py
+-e6f604bab6b1c482e62eef159870f9f3012118e534e04ac52db8ff98baef7591  ./investai_data/tests/test_fuzz_contracts.py
+-2515b2e63d705517337940e2a605f702df833c3fce5ca2f28ce714b5f9adffe7  ./investai_data/tests/test_ingest.py
+-3f8bf38693a8988c32d89d8360ad37334011d7d08ebcb481c1afff2eef7b3367  ./investai_data/tests/test_normalize.py
+-6d1a5f253367c9e25c215427d78d9a077b6c76f3859a0a6f790a369f8a5f08e3  ./investai_data/tests/test_providers.py
+-5d5338bd02365efd7a7cd33ca6e8b940900d962608d8e4016735da7136fde356  ./investai_data/tests/test_sources.py
+-90bc12f2eef3c52bb551b10b886aadc15eae26d3308bbdf7a5d23e1367f7cdc2  ./investai_data/tests/test_validators.py
+-068cadd00a816e656354f10d91e80cd584c4c7a2819baa39431261279e68ae2e  ./investai_data/validators.py
+-08fdfd5061ffdf74a940e40e2c0ec571369f86149662f51802897da01f2669b7  ./investai_orchestrator/README.md
+-53befb8e62d65da9cb2a51511d9278c1e11f9a09e514594d4154e4db86f8a8d9  ./investai_orchestrator/__init__.py
+-91647df9d4386e2ac333e46e988fa4670eb47a0f3848499224ce6e9194cba745  ./investai_orchestrator/engine.py
+-0c2e8f8f29bc8bd6eeabe38ec7c14bb594b962b05504316108838b7f8c9aa5fb  ./investai_orchestrator/tests/test_engine.py
+-f1c33ddc1d8a7fd703c7edd71ada2e34605ad0b53672bce9bb265b689009207a  ./investai_quant/README.md
+-5548df12f5aced1b8b671a3bd7c2674108280f8fbe53b790be5c6a6392b975f8  ./investai_quant/REPORT.md
+-4ffef54612da6615749a288e1cf5c33c654bd9236d403f5925d92ff50a837a73  ./investai_quant/__init__.py
+-f9a296ab1bc82b7b513cae4e7632d4eeea246aba703483a0167549caf95279ce  ./investai_quant/backtest.py
+-f0199a0f501c154fd140a15dfde1e9d1ca2f6da0aa129ee31511824dc44b1bba  ./investai_quant/bootstrap.py
+-14451d0a189cfec162cfc3b60e9db7f096eaeacc2e911f44724ec9d0f3653b6e  ./investai_quant/costs.py
+-5ad0a92aa840014770690579e5ae3cf1505716b315f5705f42e1b56f00f4ec0c  ./investai_quant/indicators.py
+-c765d3ad763abdff1c1c3a6336e22020b6ca343863659cd3fc718fb58baaac38  ./investai_quant/lab.py
+-a469498002849f9d88defcc754eff7af91ff3b6c8bf8fd8d7dbd519e3744afb7  ./investai_quant/metrics.py
+-ec814e573e338762baf87615ac4518034627b84c2d0236622ba0907b118a59ae  ./investai_quant/portfolio_backtest.py
+-3bdaf40ef395af12abd7f98c83d30b5d8ea02330732fd6b287f881d53977ea3d  ./investai_quant/requirements.txt
+-f46425af33ef3022ab04253a65b78e423c23f61e0500f7ff9d2a25dfd2493bd0  ./investai_quant/strategies.py
+-bb4d550656378878359915cae7e5b2992bf4a24e164e1e83225a401c25fe9164  ./investai_quant/tests/__init__.py
+-1f9cef881dc4dd3e588126cd77a7f72beb1a0b16dda133b3dfb05ec2510423d7  ./investai_quant/tests/test_backtest.py
+-9ac3eed2420adf75faaf15381f09709ad2436d247177373ec385397d752a7aa3  ./investai_quant/tests/test_bootstrap.py
+-8d5c3c1cd260c50bc0d5ee1851d9b40ad06fb204fd76e9b4515e9ae243d28bdd  ./investai_quant/tests/test_indicators.py
+-1184268a1cc07ec16d22418e4c4bc38c4d95c3dcca28e66e405799c149560e3e  ./investai_quant/tests/test_lab.py
+-ecc044e3bd5f0a23a601f63a5685b47e24f9973dc523522276f4c2509a2171eb  ./investai_quant/tests/test_metrics_costs.py
+-7cc4d6a3f93e0b728909a30e222d5f913a01a0c6eecab4ca5b9e4475f366c50d  ./investai_quant/tests/test_portfolio_backtest.py
+-be64a484f1367f0e65173a6b08ce9ea882e6f36f6800be2a61767c30847f7b45  ./investai_quant/tests/test_strategies.py
+-db423f6c67b4db93df73a752bd257246c11fbaf3d2b10641243597282b19f498  ./investai_quant/tests/test_validation.py
+-477d2e69d16cb19f3ef89742cad9ad5e1cb202c57faba62509f735771ae2ab45  ./investai_quant/tests/test_walkforward.py
+-6d4aa0dec03736ab75980565506085875977121ded40b351d0911fd16ffd3427  ./investai_quant/validation.py
+-f47803ee3116f7cd5576193031b3c8ef6af60c78a6edd33ff719cadc6683bc6e  ./investai_quant/walkforward.py
+-56a329a9aa783b02141e0479e00b9c70f696195709a3bd8e9af6bd3cd52ff490  ./investai_risk/README.md
+-ab1291a6fda88ebe5221e5c36ad0088301b8e82efd91ee28c4f459887c8d7c9d  ./investai_risk/REPORT.md
+-721bcfa842fd156287c10e75c8ccc3941a8e34113583c1323b96d32fba0e8300  ./investai_risk/__init__.py
+-0ba019300b4ad146c3b87ebd3d3d12cfc20421f694ff0d9ec0210501f779821a  ./investai_risk/audit.py
+-49709951220da484d062333d45f0eb04ca50db87393507e3a66bf387efb8ee54  ./investai_risk/authorization.py
+-cf860f5538291402855f5c7ac8808dc149fba813e148f1054b717ce748aa64c7  ./investai_risk/exposure.py
+-f344e395c411e0755d3ce1140a0e87d0d0e945dfe2c692956e08fbd092a998c5  ./investai_risk/portfolio.py
+-87151034054a2fd8d869c16f58519f79f379d448604e0a35070ac6d31244148a  ./investai_risk/requirements.txt
+-611e889a1fd20fa06fe191087df2f3e86fe4fdbb9ccbbcf5662b766939f19865  ./investai_risk/sizing.py
+-6111f3425938f0e3e4d88e98e96f49e3e7b47054f40ee8966cd6830daae62420  ./investai_risk/stress.py
+-7b98389f21117e19bd74997aeaa6bbdebf6888de01e47ed511f981dcc84bcfb4  ./investai_risk/tests/__init__.py
+-f849e4664c36c562e24a20dc12ada0cd766dd2eece0ff13149a2dd43441aef02  ./investai_risk/tests/test_audit.py
+-3cb2ef356c19700d723b2d5b968c5304f1e7306252f3096e951764a296dfd09b  ./investai_risk/tests/test_authorization.py
+-278d14747aa1482571591886fdb3bee0f5d38a4e18e4d9ba90a88f443d7858e9  ./investai_risk/tests/test_exposure.py
+-ac16e6520eacf931e77c19a591bd7f9eec454e4731d14d5d913017fd5772d701  ./investai_risk/tests/test_portfolio.py
+-4feea331cc7802ed155d09af534b7fbca792fa9b79ce07a1eea09dbcf674586a  ./investai_risk/tests/test_sizing.py
+-20cc71deaa1f91b6ecea50f6a51c40b419790f658c2ba23ae73f3e2b48be2b90  ./investai_risk/tests/test_stress.py
+-87624797e42b53bb8bf165d57603b04d4a63f5827e149bc1e6a40ea54c4daf6d  ./main.py
+-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./markets/__init__.py
+-297624bb4f99ca28d3cc9ce636569400fd8254c4529e877ab1603b4bb0a68541  ./markets/data_feed.py
+-8f950a894381f0020d843dd17b27bff8f634c0194f9972ee08023f573e6b58d6  ./markets/live_analysis.py
+-137b847430050c64821526efae840f6592fb42a47b7c14f769c578d1b15dfafc  ./pyproject.toml
+-55a6bc96bd28d3c2fa54bb57d3de3b4517ab69ff90db80392c693b89154b604c  ./requirements-dev.txt
+-7007b811f723870e77870f9107b75d256f34515f993d9d37ee9a93947ee54865  ./scripts/integrate_atr.py
+-0834c49dc7a6f91200423c7eecbb3a5ace627b38a51cf777e4af93020f712499  ./scripts/run_quality.sh
+-13ac08e57894a9ed2543b29be9681d33fac4d02bc09715d0e753bff8ae1c1e0e  ./scripts/termux_validate.sh
+-97c46d4cf3cc7174bdde7c5a73d341df13df2a186e34f7ed9873cc1424ede335  ./simulation/engine.py
+-dbd0df7ed92f3cbedfc8795409111ee7fcdeeb3436c2e3ff56321fc41c463ca4  ./tests/test_analysis_pipeline.py
+-103cc4f91576adb43480b61c512ae98c670633cca220a183a116ab1164e18189  ./tests/test_atr.py
+-0381c1dc0866af9292cb9f35e6a8d789b03deeb2ee524954701cecb7d40cbef0  ./tests/test_database_connections.py
+-6b609d417a80d7fb4af1162de8e5ebfa70cd87e51329c4a28dc73156612facee  ./tests/test_market.py
+-73ff0616595e01d55fe1e6ca56086ca51e247c337bf559387134bceb6478975e  ./tests/test_market_data_feed.py
+-6b2bda2766ba27d41c4098de2f2c0255bb4d83ca8cc75e8ab6bb6b64dce8f41b  ./tests/test_market_validation.py
+-6e4c71b98ab794e064e6505cd297b8101eba13b1da200a91a712aaa8757fa79c  ./tests/test_orchestrator.py
+-5da1a5d0d61dbba5d6f639f8ac5ca7d7c7480f1474466758c87ad77613b6a53d  ./tests/test_orchestrator_atr.py
+-9949e1680722323c393c759449ed338d54296fc883b4de6d108051a42366b567  ./tests/test_orchestrator_risk.py
+-cc3be26cd4245f3605148d34f32f655b26b2199864bb61001cc1b31948a696dd  ./tests/test_orchestrator_simulation.py
+-8cd8e1484a7815bf6647bfe7fda2ea5d8a24b520ff00a6e4e41e42f270b5d06c  ./tests/test_risk.py
+-4e5432dd7006c46d1ff04ad2c36f7e713b601d105ecee564c8cb233c92c1fc9e  ./tests/test_risk_advanced.py
+-7cd308c89d779b74177b69e52d47ddc89859f1b6252327efd2bab3485a51aa87  ./tests/test_risk_gate.py
+-a516081bea72eef44b550aba0ee91e608426bf8851e95cc391a3af0c98ccacdd  ./tests/test_risk_limits.py
+-65531cba048626a020229ff5166d531dcabebb645879b2906ae5256cd06abe82  ./tests/test_risk_simulation_integration.py
+-36d3a2355209e6319a1161686a5fc6ebb05125facc5e64f5698ab70cc73dbcb4  ./tests/test_risk_validation.py
+-52f053d48c45a9ef05183e1d48664b9b787442f0bd21de7da3e72a5b2f1cc9b0  ./tests/test_simulation_daily_pnl.py
+-8b52639804046b0475431e0ffbea312e777e60f8f916f490e4055dfa4014ce35  ./tests/test_simulation_engine.py
+-044ade335f66e994f02482ba2f852aee3ca63f261fbf57ee736b1a21dd0bfb3b  ./tests/test_simulation_portfolio_risk.py
+-9348560f715d766885122e24dc9ddc15b1016fc98ac8bf6d19e9aca6481fda7a  ./tests/test_simulation_stops.py
+-da2c0babc3ec1184279fb357c704b5c4d0f5f61cbea4e3edd3c983c7d1a7888b  ./tests/test_strategy_lab.py
+-ab6a7dd406a09de207422d3da59446a0bf7a18e9d4f7fd0a78911f36f3b07ea6  ./tests_integration/__init__.py
+-f018764724e618bedecb0a9c05716abe6440c180256f54f93cd8503d9134b06f  ./tests_integration/test_data_quant_risk.py
+-30a93fb5424f2a6bb3e117611a00a085c1b81272c5aeb4466e743d7f79fd3b81  ./tests_integration/test_dependency_matrix.py
+-46624ab4931ea0a2b0518afcae712bc0bf7aa472962ca6c6ad44820128b7e255  ./tests_integration/test_full_chain.py
+-1f4ce931190fa80f9cb7a8e5e958626fd3e467c36a969342b7ce0f7cdb935cae  ./tests_integration/test_ingestion_crash_recovery.py
+-bf5ed625957708ff9a2a8cf38c82eeed0220953415426fe43b54a0ab018b86d9  ./tests_integration/test_simulation_close_crash_recovery.py
+-ff119262ac620bc723d1326077c2bfb2403498e057f69e12a4b419974d9c9c2d  ./tests_integration/test_simulation_crash_recovery.py
++efe26955c6db672180c4cfef071fa704020ed7defbb69d2ad33c8edb72f0ad6b  .github/workflows/quality.yml
++149a587bd62f368d4e6d7ce9b9cb0db8c34921825bf49fa81a0fc1ab70b84737  .gitignore
++a085d95c7981c59bd179ef1ca80bbd2bb25af151248276c962ccbb5993831d5b  CHANGELOG.md
++a26d06fa0f7bdd1d0fb147bdd9aafe1b48c63a057a6a9d9f7915dba9497db207  ENTREGA.md
++39f142655ab46dab55b793e91939f1ddef47cb9bbf8e376915cf18f2f0371766  PACOTES_MODULARES.md
++b55fb7222749c195a473c5018d89e35624aa7a31a50bb4892bbdf03ea25f141c  PATCH_0_5_0.diff
++67275ae76cc98efb362c5fe61cb3fab1bd726f649b5bd0722b4abe30fec62c16  PATCH_0_6_0.diff
++ebf9fe430d2a33e335568b8ec3b9d619a753c98b2899ae30df5315db3a65ac9a  PATCH_FULL_PROGRESS.diff
++fc1b58248b02d5373a700a9edfc47a6a4def2dd8ccc24ca02405e0247570ffa8  PATCH_NEXT_STAGE.diff
++d5c85fbaa0d010e9d3e5b86f3b38190d459ee2dfadb1fd0cbe6bb87690bfb8d3  README.md
++a868823903ab6738418ec7239bf30ae5cf447ff7f63959bebe61fe5d5b1b9fb6  RELATORIO_ETAPA_0_4.md
++e887ec912c1c7d30e2c2e705297a6cbc0c1523625fb05f3ba07b7de7949f98ec  RELATORIO_ETAPA_0_5.md
++d99bfa98e445a151ccbf35ad9d168078ab4a2a420dc460e9e3cd45fdf514d01b  RELATORIO_ETAPA_0_6.md
++433490948c039f87cd27723c75e135a8d4044d4ed0643c770bff88a932e68f72  RELATORIO_ETAPA_0_7.md
++10c2e06c925ddea4b65bc67c7854773730f8b9150a23b6491f27e05e1189245e  RELATORIO_FINAL_RISK_GATE.md
++087c0b21a01e9e4245bf0b7cfabc04be0d8e1c64aacf94e840235a5f9b28f796  RELATORIO_PROGRESSO_INTEGRAL.md
++5262572553808b63728a0265dc38156bec918698b4395e2e3c01dd3f100e0d2c  RELATORIO_RISK_GATE.md
++ccc4aab15b63f7d38b13e2c0b1b6cfd0d309e5919f9a4c6e693cac43e4a1a24e  SECURITY.md
++7cca502205b1a3659e9ffc0cc7a1f1cf4cc582727d781e9fe97f94f919725e97  TEST_RESULTS.txt
++e2bcfa80553ead78c3e82b94fdbcebbb6d1ce60bd0cdf82c865c5772cb714362  backups/continued_progress_pre_2026-12-25/audit.py
++2d56912d8c0aca2121cf22e5da55e720c30fb9a11b3a142d1a97ac3f35805566  backups/continued_progress_pre_2026-12-25/authorization.py
++4d1ec812edbbc115bcbe9ced1e36a19acec2e796526859ddd4db6c134eb4da59  backups/continued_progress_pre_2026-12-25/backtest.py
++f046213eb0bc17a879efa493b3e26716fef89bf02ba01790dc48d9e7b0e90b4f  backups/continued_progress_pre_2026-12-25/contracts.py
++fc75c7c02a6e22892eacee5c9729694d04bb61f93affa01879b1e8593251b7fe  backups/continued_progress_pre_2026-12-25/costs.py
++0fc7f9925a9d29f894accc9ffd43dd6126e95eac5d8eb04a11bc8ba1960a7bbe  backups/continued_progress_pre_2026-12-25/portfolio.py
++d12d561cf8fb72666defcf405dc1e5be7420b7a0aa9c962cad31b76d4741ac31  backups/continued_progress_pre_2026-12-25/sizing.py
++fe2f20d10b5fec5772379bc95e2e1b3ffc2c6a8b75803fe84779132d78566375  backups/continued_progress_pre_2026-12-25/strategies.py
++b5624571343291ba3f86946e6ce2a5fd7b20512afecd73af7891c92fc2725de5  backups/continued_progress_pre_2026-12-25/test_audit.py
++5f347b6a4e72e349861257889fb28887373c05778758e0f238bde5d6cd4a7e41  backups/continued_progress_pre_2026-12-25/test_authorization.py
++53cae48cc4183be6e456dc991b506b95a57b859c1b60eddafee9b1ad43e3f4ec  backups/continued_progress_pre_2026-12-25/test_backtest.py
++e815e87da51ea3a0ff1a388447dbdc04bc62c77e6cbe8dd43a8201f07edfbb27  backups/continued_progress_pre_2026-12-25/test_sizing.py
++d6a87e73b85556d21bdaf4e75a5b5792a6f1be4b9dd14c448ea6c87ddb8cd598  backups/continued_progress_pre_2026-12-25/test_strategies.py
++aa95acae389c5c5c329f75f46828cc4e6ca3498d8d7680f9c3b6c1644dbb9f7a  backups/continued_progress_pre_2026-12-25/test_validators.py
++50a0d982f3282abe5cb0a9848aabf5558dae1c4d9ea758eb1b1ba70a8ac19005  backups/continued_progress_pre_2026-12-25/test_walkforward.py
++268063ec542d1f89bc0376136471ebac76d66a90c7483fa34e6546765e993959  backups/continued_progress_pre_2026-12-25/validators.py
++a5cc89d41c2f40242b57d643dbef51f3fc57b3570b4c6734c2dd3f087a0021c3  backups/continued_progress_pre_2026-12-25/walkforward.py
++edd128fd205529b65b9a0851af7f1bb9b28921acbb0e55cff88b9f1e44246648  backups/next_stage_pre_2026-12-25/.gitignore
++6184400ae715ffa6b92934a443b105fcc11069bcc827f754e7e1794f79db3fb3  backups/next_stage_pre_2026-12-25/CHANGELOG.md
++f3b659f2ed69d792c1c5becfd071e523793366224b6ba224da23f46c9c99f6a5  backups/next_stage_pre_2026-12-25/ENTREGA.md
++dcfe0fd737ed8d7a5e588de8cd101ca33483279f45bbeb505626c968a4b0bc3b  backups/next_stage_pre_2026-12-25/README.md
++e68c03e81d34903e58530b9ccd8f13a821460a0ce7e357e09b77a1b03577c6c3  backups/next_stage_pre_2026-12-25/TEST_RESULTS.txt
++f90322f4e98d358cbb071c2ed5bf123d9f3bead690460d6dcaf67e5fca34a543  backups/next_stage_pre_2026-12-25/docs/ARCHITECTURE_STATUS.md
++3eb043445fb8e862e9b141cb6eb0bb6b559126dda5b14afc7207e3481a6afc29  backups/next_stage_pre_2026-12-25/docs/ROADMAP.md
++ab299a9acb9f21f6a4497cba77601ee22ae2722c037ee17129ea441003780693  backups/next_stage_pre_2026-12-25/investai_data/README.md
++9b147e402366345014d9e3502ecf0e2158eebe3b36a251dcd8f1cc6185c0b949  backups/next_stage_pre_2026-12-25/investai_data/__init__.py
++749fb795e1677d343990f7b05353f8a3ad21ad12c399023e2fd53c68b9607e8c  backups/next_stage_pre_2026-12-25/investai_data/candles.py
++bb015bceb137c1b9ebb3c9beb53fce15eac5a8206dda4308696e3e78cf0be14e  backups/next_stage_pre_2026-12-25/investai_quant/README.md
++04d39f1ffc956ced9535c4faeb0a05aa8efbb4d88294b81a5e17064ef739f43a  backups/next_stage_pre_2026-12-25/investai_quant/__init__.py
++174244e16d22eb28cad2f8361ea2ccfc6bd40e98ea27953857f233160eab06f8  backups/next_stage_pre_2026-12-25/investai_risk/README.md
++ab2aed6a32d9b674b3080974fc4570afed2282c3bf13b4602b0ed363307a47d4  backups/next_stage_pre_2026-12-25/investai_risk/portfolio.py
++27d588f17c8a40526264510c20a8ee1246c4be2291e46e2e635a538f489b362d  backups/next_stage_pre_2026-12-25/investai_risk/tests/test_portfolio.py
++f6271dcc08934b8598a4ead9c9dbd54a4cc469f18bd7660cb8bf5d56494bf4a8  backups/next_stage_pre_2026-12-25/pyproject.toml
++cfa352ac49596d3d9ef3d3d78c410b6ce64833a5e1f72ffb6c8b2d65a5a2e9b8  backups/next_stage_pre_2026-12-25/tests_integration/test_data_quant_risk.py
++a51010c79fe48f2fa4cea66b550e870f78c7d26b4ece4d1d7841b935c4a1e29a  backups/risk_gate_pre_hardening/core/risk/manager.py
++c7f07a2f1b04775f08adc625c9589db0eb84a7205d40be94b35c2f0fd437f582  backups/risk_gate_pre_hardening/simulation/engine.py
++e89dfb25b5e98f4e41e655b68b9dbd81936e284aab4a45144203e5f6dfbdac5f  backups/risk_gate_pre_hardening/tests/test_risk_gate.py
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  config/__init__.py
++3a82d217294943c865b1de8be02f2e1d4960879a7c4179647024ee0548327430  config/settings.py
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  core/__init__.py
++ff892346b9e7740ca591be9236b87f32f729469f3fed6fd4412a534b247b362a  core/database.py
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  core/decision/__init__.py
++e965f4d1a90aa3eef37dd2d7218454ce9b789edaa88ef968826956b8bcfcc837  core/decision/engine.py
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  core/intelligence/__init__.py
++4d13fa05a0bd2df7cdf77d22ee512a98dba940783777beb183b77c28204f89bd  core/intelligence/atr.py
++d14a7f6408ff24a19fb34657212691d0a9161abf873ff33b151063dc774e4473  core/intelligence/market.py
++3dea74b6f68b8f96af64c90ec243b4f17d9d1d9a2ce91f0945284949ff4baaf6  core/intelligence/strategy.py
++239f6eaec4341953f5e7c655d14dbfb031dcd376fe3914b894bc8409c5a0888f  core/orchestrator/__init__.py
++514989e60b743627770e7e8bb84ff3681be924db5f610b2097aea3563e61262f  core/orchestrator/engine.py
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  core/risk/__init__.py
++992dd546f7d50cc00d0879b8ae1abc2942dcbbc134d395fe0dda2dc2016a3cd9  core/risk/manager.py
++a19b6939ba75abd3068ae1207fa6d6ea980c2eca351942e2b24f13c40ae40cc3  docs/ARCHITECTURE_STATUS.md
++87584d1964ec02b55eba20685710dcd92a5cd109f4757d5384079ee78157ac31  docs/ROADMAP.md
++969db5d0675c5790a3b28f15b63700d614d9d791cc750445e2f5e6318805211f  docs/TERMUX_VALIDATION.md
++d2faa16615852d3f426c5d7e985e70918990eae7197bb3858b464e306130543b  investai_brain/README.md
++8c97ff8bc7231ba668970e4808ecea955963e5846ad31ade57ab32ea8217ee0a  investai_brain/REPORT.md
++4d18dbee0edabf7647c5c62a2576adc865f387321ce137a2dc01ce415d6c888c  investai_brain/__init__.py
++facf8e03f3d2c3364c5e50472cb8d043a0bcd5656f5930e4a4e3f00c4ced32dc  investai_brain/advisor.py
++48d64a76bc07239bbaadc382a95102a0c7ab6aec84ae26102745ca7eed220110  investai_brain/evidence.py
++ab532f607bec4f1a28c8048dfa6da5b88672175a8ba994a928e6d8e7d08797d2  investai_brain/guardrail.py
++108623cab740a193b30f865c4e70d47e3fdade95296595ed11efc31b33c42d56  investai_brain/knowledge.py
++ea2bd0f8e2ca60b0dc3fc5a800b8032b9a063deb52ea007b70a5d0ae8f5d167a  investai_brain/learning.py
++9dfeff5d5fe14096acb78fff5c244158b7b63fe23713747c60fbaae35f8566f5  investai_brain/memory.py
++05fb89397abb9658a85f93056361310b0e8ff4d1a8bc2c7204402316e85eed77  investai_brain/model_management.py
++9f08622bb4032e02606426c095c56e699af18d16e374e67113115d935581b4f0  investai_brain/rag.py
++42ced2e1cb2bfb68af4cac05bd229fcc74a0a68e77516c2b5508196a3b474a31  investai_brain/requirements.txt
++013483a26752415fb78e31a92e7abc73733cb0df2c971c69284865b4fc9f74a5  investai_brain/research.py
++543152073d6d786bc102bb9fac43e34298cb50dfe21a0d9fc3db61efdeb99a89  investai_brain/tests/__init__.py
++54e1eeeafb6fa03fc5304e7510163ce091b6a4e318be43f378bb0ecc6a44377f  investai_brain/tests/test_advisor.py
++ab2496ec51d8594178ce6e01a5ea8fbd695b7e0f6f2823ab306fc404f557ed48  investai_brain/tests/test_evidence_learning.py
++3b6b2e9011f3b147f0c0f09dd4f4178afe47e083afedad96f296183475fee46a  investai_brain/tests/test_guardrail.py
++f06a6a10c4f244f0023a288a288dce44811c9e2c5f6879507836a09bf34b5ea1  investai_brain/tests/test_knowledge_rag.py
++b07f292b91d8bf083fa68ce89c9e8c65dc8908f8d139d622af4cadfcd573571d  investai_brain/tests/test_memory_research.py
++12a57426a15648b0b9ce16145e1408b1dd2a39a8a8c7e504d4974907c8b5ba65  investai_core/README.md
++683e86fcfaa5de8535370dae0c1bb8ec6f2c3972fe2e039fbc7b5fb7f414f492  investai_core/REPORT.md
++2e3e296cb2df56b46affe74e1247ad6dba66b8748bf5d03b0d92acb848592135  investai_core/__init__.py
++f0b179c3cc8431d48bb4d423e979a638eaa87e177ec5eb326900130286d58b8d  investai_core/clock.py
++7014af9b4ffb161f7395b44255ebab300226d344e007a3a7fdb764ae386c7104  investai_core/config.py
++26420b296447834655ca029454e93a27c79dd982b1a5c75aa99f744b2e1aa129  investai_core/contracts.py
++797b13e15cb8bdc1d1159c0ef4d4f3c5ddfee8ab88612b4a1f70bc19cd24b78a  investai_core/errors.py
++c325993709975e79975d9f6e8a6ec3e3410b6390a983409936f7d20242efc8ae  investai_core/ids.py
++5fc86f392e78ed61a69d1b6a1b77dabca6584b75a7745cbf9c10e7709f22b889  investai_core/logging.py
++ab24b8e5686c769757aa245ae3fa8001a06bff6ac5035c56869371e9a769a73c  investai_core/migrations/0001_init.sql
++0b1a43932a421cdb3b0e4110b39001372ec15b59f423e728b6e13548cdeaa465  investai_core/monitoring.py
++6ec73ced050c2526ae239818b3b6caad27523cdd1e145a84fd95e13091801e73  investai_core/requirements.txt
++2b5704c6b2a8dfc59599a418f02aa3145becc041bc7ce59d40e32cad849c4248  investai_core/risk_contracts.py
++e3db2685735d55051d58a789df3f394769efa1131ad0dc1d6a6739fe0e6d088f  investai_core/storage.py
++6ab4395ede5c35f613d235cc62951baf1fb38308f0d94b7cb93f1f63c16c3b30  investai_core/tests/__init__.py
++c2f8f0b2f19aa3141f4cc1ebadeaa1d3db52ba18f306e255dac50ef65b03226a  investai_core/tests/test_config.py
++53af637362e5e6bc429413d19056f2b6c6bffa9316f86f19e0bb6e8edbfbba0e  investai_core/tests/test_contracts.py
++65658161d34447c833f053e988ab0ca743adbf547f857f31918c1e0dc9bb6d8a  investai_core/tests/test_logging_clock_ids.py
++0d048bcc904354c0de2f2d42bf0cac0ce45a5cd92622c21175af9db7bfe5a8f2  investai_core/tests/test_monitoring.py
++010e14526d38ca973ca3addd4b9dc1523908740c7975f54b84543097e583b6d7  investai_core/tests/test_risk_contracts.py
++c41b3ccda0099117efd1f85e5c1a825e9c663cbde92f84cd2b714a5721035be0  investai_core/tests/test_storage.py
++bdacec5008ea0f85159c22e235b0ed2cb8995bc200e1eafab2b0a9b7d9a85d05  investai_data/README.md
++757815fc346b22e8d0e533d8445f6feb1dd14c3c36fcf4f0feb9d81426d08e2a  investai_data/REPORT.md
++6bc09cd01392d01592b9872562ada25c56484d396652c9296e590584b6218aee  investai_data/__init__.py
++17a519bf53c5bf2741e41532301a881e031d0d733da49992c2d354ac3d2b9ff7  investai_data/candles.py
++c6133036db6512e0f326503d5c0df846554c435343667de6df9d5392d0176d1b  investai_data/ingest.py
++dfaf8ff9fdae22f556012437f0090a59360d9a3bdb2645f30ce7d0271016fbe9  investai_data/normalize.py
++3cf624371332aad3e252510476108312a0d9aa48d04393fc1de86cc25efee762  investai_data/provider.py
++695bd037c268302316b73bbef27f1e4dfb58ac8b75fa73c555ef177eca8c82a5  investai_data/requirements.txt
++ef480fd821308a77431dd6919b2c49c4fc2e97d0f4ef83e840d84ad8862e4028  investai_data/service.py
++6899f7581c02fae4756f7dcaf1b07ea9b1958710abd7d12f1b2dbe6dfdf7384d  investai_data/sources/__init__.py
++667dee83d71151d4a6b5843fe0a4637f4e46ffb85807a5dc699548d35fa23f9c  investai_data/sources/_http.py
++66c9d2c00a9faf9a5ecce62c4be447260c19102c3ac7c426dc81ab024ab0ec52  investai_data/sources/binance.py
++5071fb6d5bc9fe316d53bfe282e47d095105c9cd6ef6720a7ac7b57639ea5782  investai_data/sources/csv_history.py
++fcc916152451970f098f3e50cd8ccafa7b5968d0c2dd5f6d5bb7156c2b630f17  investai_data/sources/kucoin.py
++c7b75cc9503a4dce85a857e8774cdede0091f83957170b0eeef9c89395fb591b  investai_data/sources/synthetic.py
++3f5b498ac2f659dcffe81b69d96c19f04be68062f858b37c6921363f69318fb6  investai_data/tests/__init__.py
++75dee1256093ebaf5418cbc2ebbefcf801c76975272445daacf5f72b1792e54c  investai_data/tests/test_candles.py
++fe96930029bad66db36f5f39174cded132b81e27c5d52674c6707a8123913270  investai_data/tests/test_csv_history.py
++e6f604bab6b1c482e62eef159870f9f3012118e534e04ac52db8ff98baef7591  investai_data/tests/test_fuzz_contracts.py
++2515b2e63d705517337940e2a605f702df833c3fce5ca2f28ce714b5f9adffe7  investai_data/tests/test_ingest.py
++3f8bf38693a8988c32d89d8360ad37334011d7d08ebcb481c1afff2eef7b3367  investai_data/tests/test_normalize.py
++6d1a5f253367c9e25c215427d78d9a077b6c76f3859a0a6f790a369f8a5f08e3  investai_data/tests/test_providers.py
++5d5338bd02365efd7a7cd33ca6e8b940900d962608d8e4016735da7136fde356  investai_data/tests/test_sources.py
++90bc12f2eef3c52bb551b10b886aadc15eae26d3308bbdf7a5d23e1367f7cdc2  investai_data/tests/test_validators.py
++068cadd00a816e656354f10d91e80cd584c4c7a2819baa39431261279e68ae2e  investai_data/validators.py
++881e7d119f5aceaabdda5e5f208f4368ed7ff00769dfa9158f3735513ba11b0f  investai_orchestrator/README.md
++53befb8e62d65da9cb2a51511d9278c1e11f9a09e514594d4154e4db86f8a8d9  investai_orchestrator/__init__.py
++fa25a188785781934ced2e692092111857d04da6501767c94e2eea46a929f6b1  investai_orchestrator/engine.py
++45cae10be7a1a596dc5cf912f7d2e059d7b0f48be3a5c981f186bf3ac57c78ca  investai_orchestrator/tests/test_engine.py
++6bb1e2c3b2db99bfda790bbb5992edb244aa76bb62996e721e7dc7d290475bd0  investai_orchestrator/tests/test_risk_contract.py
++f1c33ddc1d8a7fd703c7edd71ada2e34605ad0b53672bce9bb265b689009207a  investai_quant/README.md
++5548df12f5aced1b8b671a3bd7c2674108280f8fbe53b790be5c6a6392b975f8  investai_quant/REPORT.md
++4ffef54612da6615749a288e1cf5c33c654bd9236d403f5925d92ff50a837a73  investai_quant/__init__.py
++f9a296ab1bc82b7b513cae4e7632d4eeea246aba703483a0167549caf95279ce  investai_quant/backtest.py
++f0199a0f501c154fd140a15dfde1e9d1ca2f6da0aa129ee31511824dc44b1bba  investai_quant/bootstrap.py
++14451d0a189cfec162cfc3b60e9db7f096eaeacc2e911f44724ec9d0f3653b6e  investai_quant/costs.py
++5ad0a92aa840014770690579e5ae3cf1505716b315f5705f42e1b56f00f4ec0c  investai_quant/indicators.py
++c765d3ad763abdff1c1c3a6336e22020b6ca343863659cd3fc718fb58baaac38  investai_quant/lab.py
++a469498002849f9d88defcc754eff7af91ff3b6c8bf8fd8d7dbd519e3744afb7  investai_quant/metrics.py
++ec814e573e338762baf87615ac4518034627b84c2d0236622ba0907b118a59ae  investai_quant/portfolio_backtest.py
++3bdaf40ef395af12abd7f98c83d30b5d8ea02330732fd6b287f881d53977ea3d  investai_quant/requirements.txt
++f46425af33ef3022ab04253a65b78e423c23f61e0500f7ff9d2a25dfd2493bd0  investai_quant/strategies.py
++bb4d550656378878359915cae7e5b2992bf4a24e164e1e83225a401c25fe9164  investai_quant/tests/__init__.py
++1f9cef881dc4dd3e588126cd77a7f72beb1a0b16dda133b3dfb05ec2510423d7  investai_quant/tests/test_backtest.py
++9ac3eed2420adf75faaf15381f09709ad2436d247177373ec385397d752a7aa3  investai_quant/tests/test_bootstrap.py
++8d5c3c1cd260c50bc0d5ee1851d9b40ad06fb204fd76e9b4515e9ae243d28bdd  investai_quant/tests/test_indicators.py
++1184268a1cc07ec16d22418e4c4bc38c4d95c3dcca28e66e405799c149560e3e  investai_quant/tests/test_lab.py
++ecc044e3bd5f0a23a601f63a5685b47e24f9973dc523522276f4c2509a2171eb  investai_quant/tests/test_metrics_costs.py
++7cc4d6a3f93e0b728909a30e222d5f913a01a0c6eecab4ca5b9e4475f366c50d  investai_quant/tests/test_portfolio_backtest.py
++be64a484f1367f0e65173a6b08ce9ea882e6f36f6800be2a61767c30847f7b45  investai_quant/tests/test_strategies.py
++db423f6c67b4db93df73a752bd257246c11fbaf3d2b10641243597282b19f498  investai_quant/tests/test_validation.py
++477d2e69d16cb19f3ef89742cad9ad5e1cb202c57faba62509f735771ae2ab45  investai_quant/tests/test_walkforward.py
++6d4aa0dec03736ab75980565506085875977121ded40b351d0911fd16ffd3427  investai_quant/validation.py
++f47803ee3116f7cd5576193031b3c8ef6af60c78a6edd33ff719cadc6683bc6e  investai_quant/walkforward.py
++56a329a9aa783b02141e0479e00b9c70f696195709a3bd8e9af6bd3cd52ff490  investai_risk/README.md
++ab1291a6fda88ebe5221e5c36ad0088301b8e82efd91ee28c4f459887c8d7c9d  investai_risk/REPORT.md
++2a60df8b26365b1dace9a082fbacecdd93413500415f1164a19787d8f1184aa9  investai_risk/__init__.py
++718ccbb6089e9bb31b38f7e689507de343d649019c6cfdea57a27b6c242fb6f5  investai_risk/advisory.py
++0ba019300b4ad146c3b87ebd3d3d12cfc20421f694ff0d9ec0210501f779821a  investai_risk/audit.py
++49709951220da484d062333d45f0eb04ca50db87393507e3a66bf387efb8ee54  investai_risk/authorization.py
++454825ea36461f788c9105ff5e94269062960d4bf26ceb8c4c7ddf4771f19ac3  investai_risk/exposure.py
++f344e395c411e0755d3ce1140a0e87d0d0e945dfe2c692956e08fbd092a998c5  investai_risk/portfolio.py
++87151034054a2fd8d869c16f58519f79f379d448604e0a35070ac6d31244148a  investai_risk/requirements.txt
++611e889a1fd20fa06fe191087df2f3e86fe4fdbb9ccbbcf5662b766939f19865  investai_risk/sizing.py
++6111f3425938f0e3e4d88e98e96f49e3e7b47054f40ee8966cd6830daae62420  investai_risk/stress.py
++7b98389f21117e19bd74997aeaa6bbdebf6888de01e47ed511f981dcc84bcfb4  investai_risk/tests/__init__.py
++df04dc8250db2ed179477dc72948e9919b640216f47ff86541353a255ca24e28  investai_risk/tests/test_advisory.py
++f849e4664c36c562e24a20dc12ada0cd766dd2eece0ff13149a2dd43441aef02  investai_risk/tests/test_audit.py
++3cb2ef356c19700d723b2d5b968c5304f1e7306252f3096e951764a296dfd09b  investai_risk/tests/test_authorization.py
++278d14747aa1482571591886fdb3bee0f5d38a4e18e4d9ba90a88f443d7858e9  investai_risk/tests/test_exposure.py
++ac16e6520eacf931e77c19a591bd7f9eec454e4731d14d5d913017fd5772d701  investai_risk/tests/test_portfolio.py
++4feea331cc7802ed155d09af534b7fbca792fa9b79ce07a1eea09dbcf674586a  investai_risk/tests/test_sizing.py
++20cc71deaa1f91b6ecea50f6a51c40b419790f658c2ba23ae73f3e2b48be2b90  investai_risk/tests/test_stress.py
++87624797e42b53bb8bf165d57603b04d4a63f5827e149bc1e6a40ea54c4daf6d  main.py
++e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  markets/__init__.py
++297624bb4f99ca28d3cc9ce636569400fd8254c4529e877ab1603b4bb0a68541  markets/data_feed.py
++8f950a894381f0020d843dd17b27bff8f634c0194f9972ee08023f573e6b58d6  markets/live_analysis.py
++7e3ee34ad09a93fcd4edfb64e1f2a50c1972002b9e7908d00f2ce5bdd8c1d8bc  pyproject.toml
++55a6bc96bd28d3c2fa54bb57d3de3b4517ab69ff90db80392c693b89154b604c  requirements-dev.txt
++7007b811f723870e77870f9107b75d256f34515f993d9d37ee9a93947ee54865  scripts/integrate_atr.py
++0834c49dc7a6f91200423c7eecbb3a5ace627b38a51cf777e4af93020f712499  scripts/run_quality.sh
++13ac08e57894a9ed2543b29be9681d33fac4d02bc09715d0e753bff8ae1c1e0e  scripts/termux_validate.sh
++54447744779d83fcaccb1e3fa7069fb8dce06dc73c837c9ebc4d9d8a4d3c5f2a  simulation/engine.py
++dbd0df7ed92f3cbedfc8795409111ee7fcdeeb3436c2e3ff56321fc41c463ca4  tests/test_analysis_pipeline.py
++103cc4f91576adb43480b61c512ae98c670633cca220a183a116ab1164e18189  tests/test_atr.py
++0381c1dc0866af9292cb9f35e6a8d789b03deeb2ee524954701cecb7d40cbef0  tests/test_database_connections.py
++6b609d417a80d7fb4af1162de8e5ebfa70cd87e51329c4a28dc73156612facee  tests/test_market.py
++73ff0616595e01d55fe1e6ca56086ca51e247c337bf559387134bceb6478975e  tests/test_market_data_feed.py
++6b2bda2766ba27d41c4098de2f2c0255bb4d83ca8cc75e8ab6bb6b64dce8f41b  tests/test_market_validation.py
++6e4c71b98ab794e064e6505cd297b8101eba13b1da200a91a712aaa8757fa79c  tests/test_orchestrator.py
++5da1a5d0d61dbba5d6f639f8ac5ca7d7c7480f1474466758c87ad77613b6a53d  tests/test_orchestrator_atr.py
++9949e1680722323c393c759449ed338d54296fc883b4de6d108051a42366b567  tests/test_orchestrator_risk.py
++cc3be26cd4245f3605148d34f32f655b26b2199864bb61001cc1b31948a696dd  tests/test_orchestrator_simulation.py
++8cd8e1484a7815bf6647bfe7fda2ea5d8a24b520ff00a6e4e41e42f270b5d06c  tests/test_risk.py
++4e5432dd7006c46d1ff04ad2c36f7e713b601d105ecee564c8cb233c92c1fc9e  tests/test_risk_advanced.py
++7cd308c89d779b74177b69e52d47ddc89859f1b6252327efd2bab3485a51aa87  tests/test_risk_gate.py
++a516081bea72eef44b550aba0ee91e608426bf8851e95cc391a3af0c98ccacdd  tests/test_risk_limits.py
++65531cba048626a020229ff5166d531dcabebb645879b2906ae5256cd06abe82  tests/test_risk_simulation_integration.py
++36d3a2355209e6319a1161686a5fc6ebb05125facc5e64f5698ab70cc73dbcb4  tests/test_risk_validation.py
++52f053d48c45a9ef05183e1d48664b9b787442f0bd21de7da3e72a5b2f1cc9b0  tests/test_simulation_daily_pnl.py
++8b52639804046b0475431e0ffbea312e777e60f8f916f490e4055dfa4014ce35  tests/test_simulation_engine.py
++83623ee19a8af0fd864ae6dffdcc09e5da20c44b585b11ff16134e9577f38bc5  tests/test_simulation_portfolio_risk.py
++9348560f715d766885122e24dc9ddc15b1016fc98ac8bf6d19e9aca6481fda7a  tests/test_simulation_stops.py
++da2c0babc3ec1184279fb357c704b5c4d0f5f61cbea4e3edd3c983c7d1a7888b  tests/test_strategy_lab.py
++ab6a7dd406a09de207422d3da59446a0bf7a18e9d4f7fd0a78911f36f3b07ea6  tests_integration/__init__.py
++f018764724e618bedecb0a9c05716abe6440c180256f54f93cd8503d9134b06f  tests_integration/test_data_quant_risk.py
++88d1ee435bf8f85514a4bad6143730537ca4751c3650ab90e4685fe4b46b5bd7  tests_integration/test_dependency_matrix.py
++46624ab4931ea0a2b0518afcae712bc0bf7aa472962ca6c6ad44820128b7e255  tests_integration/test_full_chain.py
++1f4ce931190fa80f9cb7a8e5e958626fd3e467c36a969342b7ce0f7cdb935cae  tests_integration/test_ingestion_crash_recovery.py
++25e6b759df61fce5b76904de562a86cbb3b64eb9ef3b1ff8157f0b12807ddefb  tests_integration/test_simulation_close_crash_recovery.py
++ff119262ac620bc723d1326077c2bfb2403498e057f69e12a4b419974d9c9c2d  tests_integration/test_simulation_crash_recovery.py
+diff -ruN a/PACOTES_MODULARES.md b/PACOTES_MODULARES.md
+--- a/PACOTES_MODULARES.md	2026-12-25 23:33:51.272460814 +0000
++++ b/PACOTES_MODULARES.md	2026-12-25 23:51:21.606866930 +0000
+@@ -2,9 +2,9 @@
+ 
+ - Arquitetura: `investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain` e `investai_orchestrator`, além do núcleo `core/`, `simulation/`, `markets/`.
+ - Estado operacional: `SIMULATION` / advisory-only; nenhuma negociação real habilitada.
+-- Release local: 0.6.0, derivada da 0.5.0 preservada.
++- Release local: 0.7.0, derivada da 0.6.0 preservada (bases 0.5.0 e 0.6.0 preservadas separadamente).
+ - Novidades: enforcement opcional e transacional de limites multidimensionais no `SimulationEngine`, política de risco persistida por conta, auditoria somente-leitura e crash recovery de fechamento; Strategy Lab com purge/embargo, nested walk-forward e comparação bootstrap + Holm.
+-- Fronteiras: ORCHESTRATOR não autoriza (`NOT_ASSESSED`); política exige migração explícita para alteração; estatística ainda exploratória; Termux/Android nativo continua pendente.
+-- Evidências: `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_6.md`, `docs/ARCHITECTURE_STATUS.md` e `docs/ROADMAP.md`.
++- Fronteiras: ORCHESTRATOR solicita avaliação consultiva RISK por contrato versionado, mas não autoriza; a avaliação final continua no `SimulationEngine`; política exige migração explícita para alteração; estatística ainda exploratória; Termux/Android nativo continua pendente.
++- Evidências: `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_7.md`, `docs/ARCHITECTURE_STATUS.md` e `docs/ROADMAP.md`.
+ 
+ A base GitHub `main` não foi modificada; não houve commit, push ou merge nesta entrega.
+diff -ruN a/README.md b/README.md
+--- a/README.md	2026-12-25 23:38:34.603271483 +0000
++++ b/README.md	2026-12-25 23:47:52.513288638 +0000
+@@ -25,9 +25,11 @@
+ 
+ O pacote `investai_orchestrator` coordena uma rodada DATA → QUANT → BRAIN,
+ com isolamento de falhas por ativo, validacao de barras, sinais, backtests,
+-RAG/Advisor opcionais e eventos estruturados. O relatorio explicita
+-`risk_status=NOT_ASSESSED`, `RISK_PRECHECK=NOT_RUN` e `execution=DISABLED`:
+-a camada nao substitui o Risk Gate nem possui autoridade de execucao.
++RAG/Advisor opcionais e eventos estruturados. Desde 0.7.0 pode solicitar
++avaliacao consultiva do RISK via contrato tipado/versionado 1.0, com snapshot
++imutavel, hash de politica, vinculo ao account_id e limite de frescor. Falhas
++permanecem `NOT_ASSESSED`; `ASSESSED` nunca significa autorizacao. O
++`SimulationEngine` continua sendo a barreira transacional final.
+ 
+ ## Conhecimento com procedencia
+ 
+@@ -52,12 +54,12 @@
+ 
+ | Camada | Responsabilidade | Estado nesta entrega |
+ |---|---|---|
+-| `investai_core/` | Contratos, configuração, SQLite, migrações, logs, relógio e monitoramento | Implementada; testes locais |
++| `investai_core/` | Contratos, incluindo pedidos/resultados de risco versão 1.0, configuração, SQLite, migrações, logs, relógio e monitoramento | Implementada; testes locais |
+ | `investai_data/` | Providers públicos, CSV histórico, normalização OHLCV, qualidade, cache e ingestão incremental | Implementada; rede depende de disponibilidade externa |
+ | `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT e multiativo, walk-forward com purge/embargo, Strategy Lab nested e comparações com Holm | Implementada para pesquisa; inferência estatística exploratória, sem promoção automática |
+-| `investai_risk/` | Fachada do Risk Gate legado, pré-flight multidimensional, snapshots, exposição, sizing, auditoria e stress testing | Limites de carteira opcionais aplicados transacionalmente pelo SimulationEngine; gate legado continua obrigatório |
++| `investai_risk/` | Fachada do Risk Gate legado, pré-flight multidimensional, advisory vinculado à conta/hash/frescor, snapshots, exposição, sizing, auditoria e stress testing | Advisory consultivo; limites de carteira configurados continuam aplicados transacionalmente pelo SimulationEngine; gate legado continua obrigatório |
+ | `investai_brain/` | Knowledge base governada, proveniência/validade, RAG com citações, evidências, memória, aprendizagem e advisor | Implementada como inteligência determinística consultiva; sem LLM integrado |
+-| `investai_orchestrator/` | Coordenação analítica DATA → QUANT → BRAIN, isolamento de falhas e eventos por etapa | Implementado; não executa Risk Gate nem emite ordens |
++| `investai_orchestrator/` | Coordenação analítica DATA → QUANT → BRAIN e solicitação consultiva RISK por adapters injetados, isolamento de falhas e eventos | Implementado; não autoriza, não executa Risk Gate nem emite ordens |
+ | `core/`, `simulation/`, `markets/` | Núcleo legado, motor de simulação e integrações existentes | Preservados e incluídos na suíte de regressão |
+ 
+ ## Princípios de segurança
+@@ -146,7 +148,7 @@
+ ## Limitações conhecidas e trabalho futuro
+ 
+ - Sem integração LLM (local ou nuvem); o BRAIN usa regras determinísticas e RAG extrativo com citações.
+-- O ORCHESTRATOR continua sem autoridade para autorizar operações e registra `NOT_ASSESSED`; a avaliação final de limites ocorre no SimulationEngine, na fronteira transacional de abertura. Uma avaliação consultiva no orquestrador ainda exigirá contrato de snapshot e política versionada, sem substituir a barreira final.
++- O ORCHESTRATOR solicita avaliação consultiva via contrato CORE/RISK 1.0, mas não tem autoridade de autorização. `ASSESSED` significa apenas que a fotografia estava dentro da política consultada; a avaliação final e atômica ocorre novamente no SimulationEngine na abertura. Snapshots podem ficar obsoletos imediatamente e o sizer deve ser configurado explicitamente.
+ - O Strategy Lab possui nested walk-forward, purge/embargo e ajuste Holm exploratório; ainda faltam SPA/Reality Check, Probability of Backtest Overfitting, testes cross-market independentes e análise robusta de data snooping.
+ - A política multidimensional do RISK é opcional por conta; não há ferramenta automatizada de migração de política. A alteração exige procedimento operacional explícito.
+ - Sem execução por corretora, paper trading conectado ou gestão de ordens reais.
+diff -ruN a/RELATORIO_ETAPA_0_7.md b/RELATORIO_ETAPA_0_7.md
+--- a/RELATORIO_ETAPA_0_7.md	1970-01-01 00:00:00.000000000 +0000
++++ b/RELATORIO_ETAPA_0_7.md	2026-12-25 23:55:46.069322753 +0000
+@@ -0,0 +1,88 @@
++# Relatório técnico — INVEST AI 0.7.0
++
++**Data:** 25/12/2026  
++**Base:** INVEST AI 0.6.0  
++**Estado operacional:** SIMULATION / advisory-only  
++**Ambiente validado:** Linux x86_64, Python 3.13.5, SQLite 3.46.1
++
++## 1. Resultado da etapa
++
++A etapa 0.7.0 conclui a primeira integração formal entre ORCHESTRATOR e RISK sem criar dependência direta do módulo analítico sobre o motor de risco/execução. O contrato compartilhado fica no CORE; a composição da aplicação injeta adapters do RISK; e o `SimulationEngine` conserva o enforcement transacional final.
++
++O resultado consultivo não é autorização. O contrato impede `authorization_issued=True` e exige `execution="DISABLED"` em qualquer resultado.
++
++## 2. Componentes implementados
++
++### CORE — contrato tipado 1.0
++
++Novo `investai_core.risk_contracts`:
++
++- `RiskAssessmentRequest`: identidade da solicitação/conta, ativo, estratégia, timeframe, ação, força do sinal, preço de referência, equity, posições abertas, notional/risco pendentes, hash da política e instante do snapshot.
++- `RiskAssessmentResult`: status `ASSESSED`, `BLOCKED` ou `NOT_ASSESSED`, motivo, violações, idade do snapshot e contexto correlacionável.
++- Validação de números finitos, hash SHA-256, versões, timestamps com timezone e contexto não vazio.
++- Congelamento recursivo de posições com `MappingProxyType` e tuplas; `to_dict()` devolve estrutura serializável sem expor mutabilidade interna.
++- Resultado não pode emitir autorização nem declarar execução habilitada.
++
++### SIMULATION — snapshot consistente
++
++Novo `SimulationEngine.get_portfolio_risk_snapshot()` lê conta, caixa, posições abertas e política persistida na mesma transação SQLite somente-leitura. O retorno inclui versão de schema, conta, equity de referência, exposição, posições, política e hash.
++
++**Interpretação:** o `equity` desse motor é `cash_balance + open_entry_notional`; não representa marcação a mercado nem inclui PnL não realizado. Serve como referência contábil da simulação atual, e não como patrimônio líquido de liquidação.
++
++O snapshot pode ficar obsoleto imediatamente após a leitura. A abertura simulada reavalia a política dentro do próprio `BEGIN IMMEDIATE`; a análise consultiva nunca substitui essa checagem.
++
++### RISK — assessor consultivo
++
++Novo `PortfolioRiskAdvisory`:
++
++- vincula o hash de política ao `account_id` de origem;
++- recalcula SHA-256 da combinação de limites/metadados;
++- verifica versão, conta, hash, frescor e relógio futuro;
++- avalia posições imutáveis e proposta pendente;
++- retorna `ASSESSED`, `BLOCKED` ou `NOT_ASSESSED` com motivos explícitos.
++
++`SimulationRiskRequestBuilder` exige callback de sizing externo que retorne `pending_notional` e `pending_risk`. Não há dimensionamento presumido ou default implícito. Snapshots incompatíveis, conta ausente e modo diferente de `DISABLED` são recusados.
++
++### ORCHESTRATOR — adapters injetados
++
++O `AnalysisOrchestrator` aceita `risk_request_provider` e `risk_assessor` por injeção. Os dois precisam estar presentes juntos. Para cada estratégia, o orquestrador valida correspondência entre solicitação e análise: ativo, estratégia, ação, timeframe, força do sinal e preço de referência; depois valida request ID, conta, ativo, estratégia e hash na resposta.
++
++Exceções, formatos inválidos e divergências de contexto degradam para `NOT_ASSESSED`. Os eventos carregam status, motivo e hash. Nenhuma abertura/fechamento de posição é chamada.
++
++O runtime do pacote ORCHESTRATOR não importa `investai_risk`, `simulation`, `core` ou `markets`. A dependência entre camadas ocorre pelo contrato compartilhado no CORE e adapters compatíveis por duck typing.
++
++### Correção adicional
++
++`investai_risk.exposure._field()` passou a aceitar `collections.abc.Mapping`, incluindo `MappingProxyType`. Antes, o congelamento correto do snapshot fazia o calculador aceitar apenas `dict` e classificar snapshots válidos como inválidos. O caminho está coberto por testes de integração.
++
++## 3. Validação reproduzida
++
++| Verificação | Resultado |
++|---|---:|
++| Suíte completa | **765 aprovados** |
++| Subtestes | **1.078 aprovados** |
++| Cobertura combinada de seis pacotes modulares | **90,7%** |
++| Statements medidos | 4.899 |
++| Branches medidos | 1.806 |
++| Compilação `compileall` | Aprovada |
++| ResourceWarnings no ciclo final de cobertura | Nenhum |
++| Smoke tests legados (`market`, `risk`, `risk_advanced`, `strategy_lab`) | 4/4 aprovados |
++| Validação do ZIP extraído em diretório limpo | Aprovada; ZIP íntegro, 224/224 hashes, compileall e suíte 765/1.078 |
++| Patch incremental aplicado sobre 0.6.0 | Aprovado; aplicação limpa, 224/224 hashes e suíte 765/1.078 |
++
++A cobertura inclui os seis pacotes `investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain` e `investai_orchestrator`; não representa cobertura integral do código legado `core/`, `simulation/` e `markets/`.
++
++## 4. Segurança e limitações remanescentes
++
++1. `ASSESSED` significa que o snapshot consultado estava dentro da política naquele instante. Não é ordem, autorização, recomendação de compra/venda ou promessa de que a abertura será aceita.
++2. A validação atômica final reside em `SimulationEngine.open_position`, usando a política efetivamente persistida na conta.
++3. A política multidimensional ainda é opcional por conta para compatibilidade. Sua alteração exige migração explícita, ainda manual.
++4. O sizing é responsabilidade de um componente externo explicitamente configurado e precisa de revisão independente; o builder não escolhe parâmetros por conta própria.
++5. O motor não disponibiliza marcação a mercado neste snapshot; o `equity` é uma referência contábil simplificada, documentada acima.
++6. A execução continua desligada. Nenhuma corretora, credencial, paper trading conectado ou ordem real foi ativada.
++7. O validador de Termux foi executado, mas detectou Linux x86_64 e `PREFIX` ausente. Isso não é validação nativa no Android/Termux.
++8. Nenhum commit, push ou merge foi feito; GitHub `main` permanece sem alterações desta etapa.
++
++## 5. Próxima etapa sugerida
++
++A próxima fase do esqueleto pode avançar de um assessor isolado para **governança e monitoramento de risco em ciclo contínuo**: registrar snapshots/resultados consultivos com retenção e auditoria, detectar drift da política e do modelo, monitorar frescor/qualidade de dados, comparar predição e resultado posterior e gerar alertas consultivos. Antes de qualquer paper trading conectado, essa camada deve demonstrar observabilidade e recuperação robustas no Termux.
+diff -ruN a/TEST_RESULTS.txt b/TEST_RESULTS.txt
+--- a/TEST_RESULTS.txt	2026-12-25 23:40:23.831499195 +0000
++++ b/TEST_RESULTS.txt	2026-12-25 23:55:36.719700219 +0000
+@@ -1,61 +1,61 @@
+-INVEST AI — VALIDACAO CONSOLIDADA 0.6.0
+-Data: 2026-12-25
+-Ambiente: Linux x86_64 | Python 3.13.5 | SQLite 3.46.1 | pytest 9.0.2 | coverage.py 7.13.3
+-
+-SUITE COMPLETA FINAL — COBERTURA
+-Comando: bash scripts/run_quality.sh --coverage
+-Resultado: 727 passed, 1032 subtests passed
+-Tempo registrado: 17.57s
+-Compilacao compileall: aprovada.
+-Cobertura total: 90.5% nos seis pacotes modulares.
+-Instrucoes: 4582 | nao cobertas: 338.
+-Ramificacoes: 1666 | parcialmente cobertas: 243.
+-A cobertura nao inclui os modulos legados core/, simulation/ e markets/ como conjunto integral.
+-
+-SUITE NORMAL INDEPENDENTE
+-Comando: python -m pytest -q
+-Resultado: 727 passed, 1032 subtests passed em 14.66s.
+-Sem sumario de warnings nesta execucao.
+-
+-VALIDADOR LOCAL DE AMBIENTE
+-Comando: bash scripts/termux_validate.sh
+-Resultado: compilacao aprovada; 727 testes e 1032 subtestes aprovados.
+-Ambiente detectado: Linux x86_64, Python 3.13.5, SQLite 3.46.1.
+-PREFIX: nao detectado.
+-Foram observados tres ResourceWarning intermitentes de conexoes SQLite no teste test_verified_backup_and_restore; execucao isolada do teste passou, assim como a suite normal independente. Os avisos permanecem documentados, nao foram suprimidos.
+-Interpretacao: validacao do script em host Linux; NAO e validacao nativa no Android/Termux.
+-
+-RISK TRANSACIONAL
+-- Limites de PortfolioLimits avaliados dentro do BEGIN IMMEDIATE da abertura simulada.
+-- A mesma transacao contém consumo de nonce, leitura de snapshot e escrita de caixa/posição/evento.
+-- Violação reverte a transação completa.
+-- Política por conta persistida com JSON canônico e SHA-256; reinício restaura e configuração divergente é recusada.
+-- Metadados ou limites requeridos ausentes falham fechados.
+-- audit_state() verifica SQLite, foreign keys, caixa, reservas, eventos e uso de autorizações sem mutação.
+-- A política multidimensional é opcional para contas legadas; não existe migrador automático.
+-
+-CRASH / RESTART
+-- Testes existentes de migrations, ingestão e abertura permanecem.
+-- Dois novos testes subprocess de crash durante fechamento (após atualização do caixa e após alteração do status da posição) verificam rollback, integrity_check e audit_state.
+-
+-STRATEGY LAB
+-- WFConfig adiciona purge_bars e embargo_bars com validação e hashes de protocolo.
+-- evaluate_nested() seleciona no treino interno e mede no teste externo intocado; candidatos permanecem RESEARCH_ONLY.
+-- compare_experiments() exige coorte compatível, circular block bootstrap, Holm e mínimo padrão de oito janelas.
+-- Nenhum vencedor ou promoção automática.
+-- Limitações estatísticas: exploratório; não substitui SPA/Reality Check, PBO nem validação cross-market/regime.
+-
+-PACOTE LIMPO E PATCH INCREMENTAL
+-- `unzip -t INVEST_AI_0_6_0_2026-12-25.zip`: sem erros em dados comprimidos.
+-- ZIP extraido em diretorio limpo: compileall aprovado; 217 hashes do manifesto verificados; 727 testes e 1032 subtestes aprovados.
+-- `PATCH_0_6_0.diff`: dry-run e aplicacao aprovados sobre copia limpa da base 0.5.0.
+-- Arvore atualizada pelo patch: manifesto de 217 hashes verificado; 727 testes e 1032 subtestes aprovados.
+-- Manifesto exclui o proprio arquivo e o patch para evitar autorreferencia.
+-
+-LIMITACOES DE VALIDACAO
+-- Sem execução nativa em Termux/Android nesta sessão.
+-- Sem cotação ao vivo certificada ou teste contratual com broker.
+-- ORCHESTRATOR continua sem autoridade de risco; declara NOT_ASSESSED.
+-- Política multidimensional opcional; migração de política ainda manual.
+-- Sem execução financeira real; execução permanece desativada.
+-- Nenhum commit, push ou merge GitHub realizado.
++INVEST AI 0.7.0 — RESULTADOS DE VALIDACAO
++Data: 25/12/2026
++Base incremental: 0.6.0
++Modo: SIMULATION / advisory-only
++
++AMBIENTE
++- Python: 3.13.5
++- pytest: 9.0.2
++- SQLite: 3.46.1
++- Plataforma efetiva: Linux x86_64 / glibc
++- Termux PREFIX: ausente
++
++COMANDOS PRINCIPAIS
++1. python -m pytest -q
++   Resultado: 765 passed, 1,078 subtests passed (12.73s, execucao independente).
++
++2. bash scripts/run_quality.sh --coverage
++   Resultado: compileall aprovado; 765 passed, 1,078 subtests passed (17.55s).
++   Cobertura combinada dos seis pacotes modulares: 90.7%.
++   Statements medidos: 4,899; branches medidos: 1,806.
++   ResourceWarnings no ciclo final: nenhum.
++
++3. bash scripts/termux_validate.sh
++   Resultado: compileall aprovado; 765 passed, 1,078 subtests passed (13.62s).
++   Observacao: script executado em Linux x86_64; PREFIX nao detectado. Nao equivale a validacao nativa Termux/Android.
++
++4. Aplicação incremental sobre cópia limpa da versão 0.6.0:
++   - `patch --dry-run -p1`: aprovado.
++   - Aplicação de `PATCH_0_7_0.diff`: aprovada.
++   - Verificação do manifesto após patch: 224/224 hashes válidos.
++   - Suíte no clone atualizado: 765 passed, 1,078 subtests passed (14.60s).
++
++5. ZIP de distribuição extraído em diretório limpo:
++   - `unzip -t`: sem erros de dados compactados.
++   - Manifesto: 224/224 hashes válidos.
++   - `python -m compileall -q .`: aprovado.
++   - Suíte: 765 passed, 1,078 subtests passed (14.73s).
++
++6. Smoke tests legados, cada um com timeout de 25 segundos:
++   - tests/test_market.py: aprovado.
++   - tests/test_risk.py: aprovado.
++   - tests/test_risk_advanced.py: aprovado.
++   - tests/test_strategy_lab.py: aprovado.
++
++ESCOPO COBERTO
++- Contratos CORE/RISK 1.0, valores numericos, hashes, timestamps, serializacao e congelamento recursivo.
++- Snapshot somente-leitura e consistencia com politica por conta.
++- Avaliacao consultiva ASSESSED/BLOCKED/NOT_ASSESSED; conta divergente; hash divergente; snapshot vencido/futuro; posicao invalida.
++- Builder com sizing explicito; snapshot/schema/execucao/account_id/politica inválidos.
++- ORCHESTRATOR com adapters injetados, contexto divergente, falhas de adapter e ausência de autorização.
++- Matriz de dependências: runtime ORCHESTRATOR sem import direto de RISK/SIMULATION/legado.
++- Regressão integral, crash/restart, SQLite e testes legados.
++
++LIMITES
++- Cobertura refere-se aos seis pacotes investai_* e não é medida integral dos diretórios legados.
++- Snapshot `equity` é cash + notional de entrada aberto; não inclui PnL não realizado/mark-to-market.
++- Avaliação consultiva nunca substitui o Risk Gate transacional.
++- Sizer externo não é fornecido como sizing financeiro universal e precisa ser configurado/revisado.
++- Sem validação nativa em Android/Termux nesta sessão.
++- Sem broker, credenciais, paper trading conectado ou execução financeira real.
++- Nenhum commit/push/merge no GitHub.
+diff -ruN a/docs/ARCHITECTURE_STATUS.md b/docs/ARCHITECTURE_STATUS.md
+--- a/docs/ARCHITECTURE_STATUS.md	2026-12-25 23:33:51.268647464 +0000
++++ b/docs/ARCHITECTURE_STATUS.md	2026-12-25 23:55:36.719336418 +0000
+@@ -1,39 +1,39 @@
+-# Estado da arquitetura — 25/12/2026 | release local 0.6.0
++# Estado da arquitetura — 25/12/2026 | release local 0.7.0
+ 
+ ## Base avaliada
+ 
+-A release 0.6.0 é uma cópia de trabalho derivada da base 0.5.0. A base 0.5.0 foi preservada separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
++A release 0.7.0 é uma cópia de trabalho derivada da base 0.6.0. As bases 0.5.0 e 0.6.0 foram preservadas separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
+ 
+-A suíte e os números finais de cobertura estão registrados em `TEST_RESULTS.txt` e `RELATORIO_ETAPA_0_6.md`. A release exige confirmação em extração limpa e aplicação do patch incremental sobre a 0.5.0 antes de ser considerada empacotada.
++A suíte, cobertura, extração limpa e aplicação do patch incremental sobre 0.6.0 foram verificadas; os resultados estão em `TEST_RESULTS.txt` e `RELATORIO_ETAPA_0_7.md`.
+ 
+ ## Camadas e capacidade
+ 
+ | Área | Capacidade presente | Fronteira / lacuna ainda aberta |
+ |---|---|---|
+-| CORE | Configuração SIMULATION-only, contratos, SQLite, WAL, migrations com checksum, backup/restauração, logs, relógio e health registry | Teste nativo Android, retenção externa, restauração operacional periódica |
++| CORE | Configuração SIMULATION-only, contratos compartilhados, incluindo `RiskAssessmentRequest`/`RiskAssessmentResult` versão 1.0, SQLite, WAL, migrations com checksum, backup/restauração, logs, relógio e health registry | Teste nativo Android, retenção externa, restauração operacional periódica |
+ | DATA | REST público, CSV local, fonte sintética explicitamente marcada, OHLCV rigoroso, gap/dedup/qualidade, cache e ingestão incremental com checkpoint/retry | Sem WebSocket, cursor histórico universal, rate-limit distribuído, calendários, corporate actions ou reconciliação multi-provider |
+ | QUANT | Indicadores, estratégias built-in, backtest LONG/SHORT simplificado e multiativo, custos, métricas, walk-forward com purge/embargo, nested Strategy Lab, circular bootstrap e Holm | Estatística comparativa exploratória; sem SPA/Reality Check, PBO, microestrutura, funding/borrow, rebalanceamento por pesos-alvo ou validação independente cross-market |
+-| RISK | Risk Gate legado HMAC, limites multidimensionais por ativo/classe/setor/moeda/fator, snapshot evaluator e política persistida por conta | Política multidimensional é opcional; mudança exige migração explícita ainda manual; falta stress de liquidez/contraparte |
++| RISK | Risk Gate legado HMAC, limites multidimensionais por ativo/classe/setor/moeda/fator, snapshot evaluator, advisory vinculado à conta/hash/frescor e política persistida por conta | Política multidimensional é opcional; mudança exige migração explícita ainda manual; falta stress de liquidez/contraparte |
+ | BRAIN | KB com hash/procedência, trust tier editorial, validade temporal e lifecycle, TF-IDF, RAG citável, evidence ledger, aprendizado, memória, registry e advisor | Trust tier não é verificado automaticamente; sem LLM/embeddings; não autoriza nem decide execução |
+-| ORCHESTRATOR | Pipeline DATA→QUANT→BRAIN com validação de barras, isolamento de falhas, eventos estruturados e relatório serializável | Não autoriza operações; mantém `NOT_ASSESSED`; não substitui o Risk Gate nem abre posições |
++| ORCHESTRATOR | Pipeline DATA→QUANT→BRAIN e consulta tipada/versionada ao RISK por adapters injetados; valida ativo/estratégia/sinal/preço/conta/hash; isolamento de falhas e relatório serializável | Não autoriza operações; falha fechada em `NOT_ASSESSED`; não substitui o Risk Gate transacional nem abre posições |
+ | SIMULATION | Risk Gate HMAC obrigatório; enforcement opcional dos limites multidimensionais na transação de abertura; política/hash por conta; auditoria de estado | Sem execução real; auditoria é somente-leitura; necessita validação nativa Android e ensaios operacionais prolongados |
+ | LEGADO | `core/`, `simulation/`, `markets/` preservados; regressão e testes de crash em abertura/fechamento | Ainda requer validação Termux e expansão de testes adversariais/concor­rentes |
+ 
+-## Entregas 0.6.0
++## Entregas 0.7.0
+ 
+-- RISK transacional: `SimulationEngine` avalia snapshot de posições abertas e posição pendente dentro da mesma transação `BEGIN IMMEDIATE` usada para gravar nonce, caixa, posição e evento. Uma violação aborta a transação completa.
+-- Política: limites e metadados são persistidos por conta com SHA-256. Reinício restaura a configuração; configuração divergente ou hash inválido causa erro. A política é opcional para compatibilidade com contas legadas e sua migração ainda é manual.
+-- Reconciliação: `audit_state()` verifica integridade SQLite, chaves estrangeiras, caixa, notional reservado, eventos OPEN/CLOSE e uso de autorizações sem alterar o banco.
+-- Crash recovery: testes em subprocesso encerram abruptamente o processo durante fechamento após atualização de caixa e após mudança de status da posição; ambos verificam rollback integral.
+-- QUANT: `WFConfig` adiciona purge/embargo com hashes; `evaluate_nested()` seleciona apenas no treino interno e mede no teste externo intocado; `compare_experiments()` usa circular block bootstrap e correção de Holm com coorte compatível e mínimo configurável de janelas.
++- CORE: contrato `RiskAssessmentRequest` / `RiskAssessmentResult` versão 1.0, validação de payload, serialização e congelamento recursivo de snapshots.
++- SIMULATION: `get_portfolio_risk_snapshot()` lê conta, caixa, posições e política em uma transação SQLite somente-leitura. O equity apresentado é cash + notional de entrada aberto; não inclui marcação a mercado/PnL não realizado.
++- RISK: assessor vincula política e hash ao `account_id`, confere SHA-256 e frescor e retorna apenas `ASSESSED`, `BLOCKED` ou `NOT_ASSESSED`. O builder exige sizing explícito.
++- ORCHESTRATOR: adapters injetados, validação de ativo/estratégia/ação/timeframe/força/preço, request ID/conta/hash e degradação de falhas para `NOT_ASSESSED`. O runtime não importa RISK/SIMULATION/legado diretamente.
++- Correção da leitura de snapshots congelados: exposição passa a aceitar `Mapping` e não apenas `dict`.
+ 
+ ## Segurança e limites
+ 
+ - Modo permanece SIMULATION/advisory-only; nenhuma credencial de corretora ou ordem real.
+-- O ORCHESTRATOR não chama o Risk Gate e não autoriza: `NOT_ASSESSED` é intencional. A barreira transacional final está no `SimulationEngine`.
++- O ORCHESTRATOR pode solicitar avaliação consultiva via contrato CORE e adapter RISK, mas não chama o Risk Gate de autorização, não autoriza e não abre posição. A barreira transacional final está no `SimulationEngine`.
+ - A política multidimensional deve ser explicitamente configurada por conta. Uma alteração posterior exige procedimento de migração; não há comando de migração automática.
+ - Metadados de confiança documental são declarações editoriais, não prova de autoridade.
+ - Circular block bootstrap + Holm e nested walk-forward são controles de pesquisa; não substituem SPA/Reality Check, PBO, independência entre mercados/regimes ou revisão estatística externa.
+ - Provider sintético não equivale a cotação real; Linux não prova compatibilidade runtime com Termux/Android.
+ 
+-Consulte `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_6.md` e `docs/ROADMAP.md` para evidências e lacunas.
++Consulte `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_7.md` e `docs/ROADMAP.md` para evidências e lacunas.
+diff -ruN a/docs/ROADMAP.md b/docs/ROADMAP.md
+--- a/docs/ROADMAP.md	2026-12-25 23:33:51.265340010 +0000
++++ b/docs/ROADMAP.md	2026-12-25 23:47:52.512686218 +0000
+@@ -50,7 +50,7 @@
+ 
+ ## P4 — Inteligência, evidência e automação segura
+ 
+-- [ ] Contrato versionado para o ORCHESTRATOR solicitar avaliação consultiva RISK; manter `NOT_ASSESSED` até avaliação válida, sem substituir a barreira transacional do SimulationEngine.
++- [x] Contrato tipado/versionado ORCHESTRATOR↔RISK, snapshot consistente e avaliação consultiva com hash/conta/frescor; `NOT_ASSESSED` em falhas e sem substituir a barreira transacional do SimulationEngine.
+ - Provider de LLM plugável e opcional, com citação obrigatória, controle de prompt injection e sem acesso a execução.
+ - Embeddings locais/opcionais com avaliação de recuperação e fallback determinístico.
+ - Pesquisa automatizada de papers/datasets, versionamento de hipóteses e reprodução de resultados.
+diff -ruN a/investai_core/__init__.py b/investai_core/__init__.py
+--- a/investai_core/__init__.py	2026-12-25 22:00:28.000000000 +0000
++++ b/investai_core/__init__.py	2026-12-25 23:43:31.549045230 +0000
+@@ -29,6 +29,9 @@
+     ValidationError,
+ )
+ from investai_core.ids import config_hash, new_id
++from investai_core.risk_contracts import (
++    RISK_CONTRACT_VERSION, RiskAssessmentRequest, RiskAssessmentResult,
++)
+ from investai_core.logging import (
+     correlation,
+     current_correlation,
+@@ -61,6 +64,9 @@
+     "InvestCoreError",
+     "MigrationRunner",
+     "ProviderError",
++    "RISK_CONTRACT_VERSION",
++    "RiskAssessmentRequest",
++    "RiskAssessmentResult",
+     "StorageError",
+     "SystemClock",
+     "Timeframe",
+diff -ruN a/investai_core/risk_contracts.py b/investai_core/risk_contracts.py
+--- a/investai_core/risk_contracts.py	1970-01-01 00:00:00.000000000 +0000
++++ b/investai_core/risk_contracts.py	2026-12-25 23:43:15.687173921 +0000
+@@ -0,0 +1,207 @@
++"""Contratos versionados de evaluacao consultiva de risco.
++
++O contrato compartilha dados entre ORCHESTRATOR e RISK, mas nunca representa
++uma autorizacao assinada ou uma instrucao de execucao financeira.
++"""
++
++from dataclasses import dataclass
++from datetime import datetime, timezone
++from math import isfinite
++from collections.abc import Mapping
++from types import MappingProxyType
++
++from investai_core.errors import ContractError
++
++RISK_CONTRACT_VERSION = "1.0"
++
++
++def _number(value, name: str, *, minimum: float = 0.0, exclusive: bool = False) -> float:
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        raise ContractError(f"{name} deve ser numerico")
++    number = float(value)
++    if not isfinite(number) or (number <= minimum if exclusive else number < minimum):
++        operator = ">" if exclusive else ">="
++        raise ContractError(f"{name} deve ser finito e {operator} {minimum}")
++    return number
++
++
++def _freeze_json(value, path="payload"):
++    if value is None or isinstance(value, (str, bool, int)):
++        return value
++    if isinstance(value, float):
++        if not isfinite(value):
++            raise ContractError(f"{path} contem numero nao-finito")
++        return value
++    if isinstance(value, Mapping):
++        frozen = {}
++        for key, item in value.items():
++            if not isinstance(key, str) or not key:
++                raise ContractError(f"{path} contem chave invalida")
++            frozen[key] = _freeze_json(item, f"{path}.{key}")
++        return MappingProxyType(frozen)
++    if isinstance(value, (list, tuple)):
++        return tuple(_freeze_json(item, f"{path}[]") for item in value)
++    raise ContractError(f"{path} contem tipo nao suportado: {type(value).__name__}")
++
++
++def _thaw_json(value):
++    if isinstance(value, Mapping):
++        return {key: _thaw_json(item) for key, item in value.items()}
++    if isinstance(value, tuple):
++        return [_thaw_json(item) for item in value]
++    return value
++
++
++def _aware_datetime(value, name: str) -> datetime:
++    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
++        raise ContractError(f"{name} deve ser datetime com fuso horario")
++    return value.astimezone(timezone.utc)
++
++
++@dataclass(frozen=True)
++class RiskAssessmentRequest:
++    """Pedido de avaliacao de uma proposta sobre um snapshot de carteira."""
++
++    request_id: str
++    account_id: str
++    asset: str
++    strategy: str
++    timeframe: str
++    action: str
++    signal_strength: float
++    reference_price: float
++    equity: float
++    open_positions: tuple
++    pending_notional: float
++    pending_risk: float
++    policy_hash: str
++    snapshot_at: datetime
++    schema_version: str = RISK_CONTRACT_VERSION
++
++    def __post_init__(self):
++        for name in ("request_id", "account_id", "asset", "strategy", "timeframe"):
++            value = getattr(self, name)
++            if not isinstance(value, str) or not value.strip():
++                raise ContractError(f"{name} deve ser texto nao vazio")
++            object.__setattr__(self, name, value.strip())
++        if self.asset != self.asset.upper():
++            raise ContractError("asset deve estar normalizado em maiusculas")
++        if self.action not in ("LONG", "SHORT"):
++            raise ContractError("action deve ser LONG ou SHORT")
++        object.__setattr__(self, "signal_strength", _number(
++            self.signal_strength, "signal_strength", minimum=0.0
++        ))
++        if self.signal_strength > 100:
++            raise ContractError("signal_strength deve estar em [0, 100]")
++        object.__setattr__(self, "reference_price", _number(
++            self.reference_price, "reference_price", minimum=0.0, exclusive=True
++        ))
++        object.__setattr__(self, "equity", _number(
++            self.equity, "equity", minimum=0.0, exclusive=True
++        ))
++        object.__setattr__(self, "pending_notional", _number(
++            self.pending_notional, "pending_notional", minimum=0.0, exclusive=True
++        ))
++        object.__setattr__(self, "pending_risk", _number(
++            self.pending_risk, "pending_risk", minimum=0.0
++        ))
++        if not isinstance(self.policy_hash, str) or len(self.policy_hash) != 64:
++            raise ContractError("policy_hash deve ser SHA-256 hexadecimal")
++        try:
++            int(self.policy_hash, 16)
++        except ValueError:
++            raise ContractError("policy_hash deve ser SHA-256 hexadecimal") from None
++        if self.schema_version != RISK_CONTRACT_VERSION:
++            raise ContractError("versao de contrato de risco nao suportada")
++        if not isinstance(self.open_positions, (list, tuple)):
++            raise ContractError("open_positions deve ser lista/tupla")
++        positions = tuple(_freeze_json(item, "open_positions") for item in self.open_positions)
++        if any(not isinstance(item, Mapping) for item in positions):
++            raise ContractError("cada posicao deve ser um mapeamento")
++        object.__setattr__(self, "open_positions", positions)
++        object.__setattr__(self, "snapshot_at", _aware_datetime(self.snapshot_at, "snapshot_at"))
++
++    def to_dict(self) -> dict:
++        return {
++            "schema_version": self.schema_version,
++            "request_id": self.request_id,
++            "account_id": self.account_id,
++            "asset": self.asset,
++            "strategy": self.strategy,
++            "timeframe": self.timeframe,
++            "action": self.action,
++            "signal_strength": self.signal_strength,
++            "reference_price": self.reference_price,
++            "equity": self.equity,
++            "open_positions": [_thaw_json(item) for item in self.open_positions],
++            "pending_notional": self.pending_notional,
++            "pending_risk": self.pending_risk,
++            "policy_hash": self.policy_hash,
++            "snapshot_at": self.snapshot_at.isoformat(),
++        }
++
++
++@dataclass(frozen=True)
++class RiskAssessmentResult:
++    """Resultado consultivo; jamais contém autorização ou execução."""
++
++    request_id: str
++    account_id: str
++    asset: str
++    strategy: str
++    status: str
++    reason_code: str
++    policy_hash: str
++    assessed_at: datetime
++    violations: tuple = ()
++    snapshot_age_seconds: float | None = None
++    authorization_issued: bool = False
++    execution: str = "DISABLED"
++    schema_version: str = RISK_CONTRACT_VERSION
++
++    def __post_init__(self):
++        for name in ("request_id", "account_id", "asset", "strategy", "reason_code"):
++            value = getattr(self, name)
++            if not isinstance(value, str) or not value.strip():
++                raise ContractError(f"{name} deve ser texto nao vazio")
++            object.__setattr__(self, name, value.strip())
++        if self.status not in ("ASSESSED", "BLOCKED", "NOT_ASSESSED"):
++            raise ContractError("status de risco invalido")
++        if not isinstance(self.policy_hash, str) or len(self.policy_hash) != 64:
++            raise ContractError("policy_hash deve ser SHA-256 hexadecimal")
++        try:
++            int(self.policy_hash, 16)
++        except ValueError:
++            raise ContractError("policy_hash deve ser SHA-256 hexadecimal") from None
++        violations = tuple(str(item)[:300] for item in self.violations)
++        object.__setattr__(self, "violations", violations)
++        if self.status == "ASSESSED" and violations:
++            raise ContractError("ASSESSED nao pode conter violacoes")
++        if self.status == "BLOCKED" and not violations:
++            raise ContractError("BLOCKED exige ao menos uma violacao")
++        if self.authorization_issued is not False or self.execution != "DISABLED":
++            raise ContractError("avaliacao consultiva nao pode autorizar execucao")
++        object.__setattr__(self, "assessed_at", _aware_datetime(self.assessed_at, "assessed_at"))
++        if self.snapshot_age_seconds is not None:
++            object.__setattr__(self, "snapshot_age_seconds", _number(
++                self.snapshot_age_seconds, "snapshot_age_seconds", minimum=0.0
++            ))
++        if self.schema_version != RISK_CONTRACT_VERSION:
++            raise ContractError("versao de contrato de risco nao suportada")
++
++    def to_dict(self) -> dict:
++        return {
++            "schema_version": self.schema_version,
++            "request_id": self.request_id,
++            "account_id": self.account_id,
++            "asset": self.asset,
++            "strategy": self.strategy,
++            "status": self.status,
++            "reason_code": self.reason_code,
++            "policy_hash": self.policy_hash,
++            "assessed_at": self.assessed_at.isoformat(),
++            "snapshot_age_seconds": self.snapshot_age_seconds,
++            "violations": list(self.violations),
++            "authorization_issued": False,
++            "execution": "DISABLED",
++        }
+diff -ruN a/investai_core/tests/test_risk_contracts.py b/investai_core/tests/test_risk_contracts.py
+--- a/investai_core/tests/test_risk_contracts.py	1970-01-01 00:00:00.000000000 +0000
++++ b/investai_core/tests/test_risk_contracts.py	2026-12-25 23:49:22.893117791 +0000
+@@ -0,0 +1,164 @@
++"""Testes negativos e de imutabilidade dos contratos CORE/RISK 1.0."""
++
++import dataclasses
++import math
++import unittest
++from datetime import datetime, timezone
++
++from investai_core import ContractError, RiskAssessmentRequest, RiskAssessmentResult
++
++
++NOW = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
++HASH = "a" * 64
++
++
++def make_request(**overrides):
++    values = {
++        "request_id": "req-1",
++        "account_id": "account-1",
++        "asset": "BTCUSDT",
++        "strategy": "ma_cross",
++        "timeframe": "1h",
++        "action": "LONG",
++        "signal_strength": 75.0,
++        "reference_price": 100.0,
++        "equity": 10_000.0,
++        "open_positions": [
++            {"asset": "ETHUSDT", "entry_price": 50.0, "quantity": 2.0,
++             "attributes": {"tags": ["spot", "long"], "beta": 1.1}}
++        ],
++        "pending_notional": 500.0,
++        "pending_risk": 10.0,
++        "policy_hash": HASH,
++        "snapshot_at": NOW,
++    }
++    values.update(overrides)
++    return RiskAssessmentRequest(**values)
++
++
++def make_result(**overrides):
++    values = {
++        "request_id": "req-1",
++        "account_id": "account-1",
++        "asset": "BTCUSDT",
++        "strategy": "ma_cross",
++        "status": "ASSESSED",
++        "reason_code": "WITHIN_POLICY",
++        "policy_hash": HASH,
++        "assessed_at": NOW,
++        "snapshot_age_seconds": 0.25,
++    }
++    values.update(overrides)
++    return RiskAssessmentResult(**values)
++
++
++class TestRiskAssessmentRequest(unittest.TestCase):
++    def test_nested_snapshot_is_frozen_and_to_dict_thaws(self):
++        request = make_request()
++        with self.assertRaises(TypeError):
++            request.open_positions[0]["asset"] = "X"
++        with self.assertRaises(TypeError):
++            request.open_positions[0]["attributes"]["beta"] = 2.0
++        payload = request.to_dict()
++        self.assertIsInstance(payload["open_positions"], list)
++        self.assertIsInstance(payload["open_positions"][0], dict)
++        self.assertIsInstance(payload["open_positions"][0]["attributes"]["tags"], list)
++        self.assertEqual(payload["open_positions"][0]["attributes"]["beta"], 1.1)
++
++    def test_normalizes_whitespace_and_utc_datetime(self):
++        request = make_request(
++            request_id=" req-2 ", account_id=" account-2 ",
++            snapshot_at=datetime(2026, 12, 25, 15, 0, tzinfo=timezone.utc),
++        )
++        self.assertEqual(request.request_id, "req-2")
++        self.assertEqual(request.account_id, "account-2")
++        self.assertEqual(request.snapshot_at.tzinfo, timezone.utc)
++
++    def test_invalid_identity_and_action_are_rejected(self):
++        cases = [
++            {"request_id": ""}, {"account_id": " "}, {"asset": "btcusdt"},
++            {"strategy": ""}, {"timeframe": ""}, {"action": "BUY"},
++            {"schema_version": "2.0"},
++        ]
++        for case in cases:
++            with self.subTest(case=case), self.assertRaises(ContractError):
++                make_request(**case)
++
++    def test_invalid_numeric_fields_are_rejected(self):
++        cases = [
++            {"signal_strength": True}, {"signal_strength": -0.1},
++            {"signal_strength": 100.1}, {"signal_strength": math.nan},
++            {"reference_price": 0.0}, {"reference_price": math.inf},
++            {"equity": -1.0}, {"equity": 0.0}, {"pending_notional": 0.0},
++            {"pending_notional": math.nan}, {"pending_risk": -0.1},
++            {"pending_risk": True},
++        ]
++        for case in cases:
++            with self.subTest(case=case), self.assertRaises(ContractError):
++                make_request(**case)
++
++    def test_invalid_policy_hash_is_rejected(self):
++        for value in ("short", "g" * 64, 123):
++            with self.subTest(value=value), self.assertRaises(ContractError):
++                make_request(policy_hash=value)
++
++    def test_invalid_snapshot_structure_is_rejected(self):
++        cases = [
++            {"open_positions": "not-a-list"},
++            {"open_positions": [1]},
++            {"open_positions": [{1: "bad-key"}]},
++            {"open_positions": [{"metric": math.inf}]},
++            {"open_positions": [{"nested": object()}]},
++        ]
++        for case in cases:
++            with self.subTest(case=case), self.assertRaises(ContractError):
++                make_request(**case)
++
++    def test_naive_snapshot_datetime_is_rejected(self):
++        with self.assertRaises(ContractError):
++            make_request(snapshot_at=datetime(2026, 12, 25, 12, 0))
++
++
++class TestRiskAssessmentResult(unittest.TestCase):
++    def test_valid_statuses_round_trip_without_execution_authority(self):
++        assessed = make_result()
++        blocked = make_result(status="BLOCKED", reason_code="LIMIT", violations=("LIMIT_A",))
++        not_assessed = make_result(status="NOT_ASSESSED", reason_code="STALE")
++        for result in (assessed, blocked, not_assessed):
++            payload = result.to_dict()
++            self.assertFalse(payload["authorization_issued"])
++            self.assertEqual(payload["execution"], "DISABLED")
++            self.assertEqual(payload["schema_version"], "1.0")
++        self.assertEqual(blocked.to_dict()["violations"], ["LIMIT_A"])
++
++    def test_invalid_status_and_policy_hash_are_rejected(self):
++        with self.assertRaises(ContractError):
++            make_result(status="APPROVED")
++        for value in ("bad", "z" * 64):
++            with self.subTest(value=value), self.assertRaises(ContractError):
++                make_result(policy_hash=value)
++
++    def test_status_and_violations_must_agree(self):
++        with self.assertRaises(ContractError):
++            make_result(status="ASSESSED", violations=("X",))
++        with self.assertRaises(ContractError):
++            make_result(status="BLOCKED", violations=())
++
++    def test_result_cannot_issue_or_claim_execution(self):
++        with self.assertRaises(ContractError):
++            make_result(authorization_issued=True)
++        with self.assertRaises(ContractError):
++            make_result(execution="PAPER")
++
++    def test_invalid_result_time_age_and_schema_are_rejected(self):
++        with self.assertRaises(ContractError):
++            make_result(assessed_at=datetime(2026, 12, 25, 12, 0))
++        for age in (-1.0, math.nan, True):
++            with self.subTest(age=age), self.assertRaises(ContractError):
++                make_result(snapshot_age_seconds=age)
++        with self.assertRaises(ContractError):
++            make_result(schema_version="2.0")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff -ruN a/investai_orchestrator/README.md b/investai_orchestrator/README.md
+--- a/investai_orchestrator/README.md	2026-12-25 23:14:34.626992142 +0000
++++ b/investai_orchestrator/README.md	2026-12-25 23:53:17.263940297 +0000
+@@ -1,8 +1,8 @@
+ # INVEST AI ORCHESTRATOR
+ 
+-Orquestrador analitico para DATA → QUANT → BRAIN. Executa uma rodada por ativo, valida o contrato de barras, calcula sinais e backtests, consulta RAG/Advisor opcionais e registra eventos/erros por etapa.
++Orquestrador analitico para DATA → QUANT → BRAIN, com solicitacao opcional de avaliacao consultiva ao RISK por adapters injetados. Executa uma rodada por ativo, valida barras, calcula sinais/backtests, consulta RAG/Advisor e registra eventos por etapa.
+ 
+-## Uso
++## Uso sem RISK
+ 
+ ```python
+ from investai_data import DataService, default_registry
+@@ -20,14 +20,41 @@
+ print(report.to_dict())
+ ```
+ 
++## Com avaliacao consultiva RISK
++
++A composicao da aplicacao (fora do runtime do ORCHESTRATOR) injeta um builder com sizing explicito e um assessor vinculado a conta:
++
++```python
++from investai_risk import PortfolioRiskAdvisory, SimulationRiskRequestBuilder
++
++builder = SimulationRiskRequestBuilder(
++    simulation_engine,
++    lambda asset, strategy, signal, price, timeframe: {
++        "pending_notional": configured_notional,
++        "pending_risk": configured_risk,
++    },
++)
++assessor = PortfolioRiskAdvisory.from_engine(simulation_engine)
++
++orchestrator = AnalysisOrchestrator(
++    data_service,
++    strategies,
++    risk_request_provider=builder,
++    risk_assessor=assessor,
++)
++```
++
++O sizer precisa ser definido pelo operador; o módulo não estima tamanho por conta própria. `ASSESSED` significa apenas que o snapshot consultado estava dentro da política naquele instante. Um snapshot pode ficar obsoleto logo após a leitura. O `SimulationEngine` reavalia a política na mesma transação da abertura simulada e continua sendo a barreira final.
++
+ ## Fronteiras
+ 
+-- Falha de um ativo/estrategia nao cancela os demais.
+-- Sinais/backtests sao analiticos; nao sao autorizacoes.
+-- `risk_status=NOT_ASSESSED` e `RISK_PRECHECK=NOT_RUN`: o orquestrador nao possui adaptador transacional para o Risk Gate.
+-- `execution=DISABLED`; `financial_orders_sent=False`.
+-- Nenhuma dependencia do motor legado, corretoras ou APIs de ordem.
+-- A persistencia do cache depende do `DataService` recebido; o orquestrador nao cria bancos por conta propria.
++- Falha de um ativo/estratégia não cancela os demais.
++- `RiskAssessmentRequest` / `RiskAssessmentResult` são contratos CORE versão 1.0; snapshots de posição são congelados.
++- Falhas de provider/assessor, contexto divergente, conta errada, hash divergente ou snapshot vencido resultam em `NOT_ASSESSED`.
++- `ASSESSED` não é autorização. O contrato impede `authorization_issued=True` e exige `execution=DISABLED`.
++- `financial_orders_sent=False`; o ORCHESTRATOR não cria, abre ou fecha posições.
++- O runtime não importa RISK, SIMULATION, broker ou APIs de ordem; a integração ocorre por duck typing/adapters injetados.
++- A persistência do cache depende do `DataService` recebido.
+ 
+ ```bash
+ python -m pytest investai_orchestrator/tests -q
+diff -ruN a/investai_orchestrator/engine.py b/investai_orchestrator/engine.py
+--- a/investai_orchestrator/engine.py	2026-12-25 23:11:16.879924970 +0000
++++ b/investai_orchestrator/engine.py	2026-12-25 23:47:25.516909657 +0000
+@@ -13,6 +13,7 @@
+ 
+ from investai_core.contracts import Bar
+ from investai_core.ids import new_id
++from investai_core.risk_contracts import RiskAssessmentRequest, RiskAssessmentResult
+ from investai_quant.backtest import Backtester
+ from investai_quant.indicators import ema, rsi
+ from investai_quant.strategies import Strategy
+@@ -59,6 +60,7 @@
+     errors: tuple
+     risk_status: str = "NOT_ASSESSED"
+     execution: str = "DISABLED"
++    risk_assessments: tuple = ()
+ 
+     def to_dict(self) -> dict:
+         return {
+@@ -76,6 +78,7 @@
+             "advisory": self.advisory,
+             "errors": [dict(item) for item in self.errors],
+             "risk_status": self.risk_status,
++            "risk_assessments": [dict(item) for item in self.risk_assessments],
+             "execution": self.execution,
+         }
+ 
+@@ -92,6 +95,7 @@
+     errors: tuple
+     execution: str = "DISABLED"
+     financial_orders_sent: bool = False
++    risk_assessment: str = "NOT_PERFORMED_BY_ANALYTIC_ORCHESTRATOR"
+ 
+     def to_dict(self) -> dict:
+         return {
+@@ -105,7 +109,8 @@
+             "errors": [dict(item) for item in self.errors],
+             "execution": self.execution,
+             "financial_orders_sent": self.financial_orders_sent,
+-            "risk_assessment": "NOT_PERFORMED_BY_ANALYTIC_ORCHESTRATOR",
++            "risk_assessment": self.risk_assessment,
++            "risk_authorization_issued": False,
+         }
+ 
+ 
+@@ -121,6 +126,8 @@
+         rag: Any | None = None,
+         backtester: Backtester | None = None,
+         minimum_bars: int = 20,
++        risk_request_provider: Any | None = None,
++        risk_assessor: Any | None = None,
+     ):
+         if not isinstance(strategies, (list, tuple)) or not strategies:
+             raise ValueError("strategies deve ser lista/tupla nao-vazia")
+@@ -138,12 +145,22 @@
+             raise TypeError("advisor deve expor advise()")
+         if rag is not None and not callable(getattr(rag, "answer", None)):
+             raise TypeError("rag deve expor answer()")
++        if (risk_request_provider is None) != (risk_assessor is None):
++            raise ValueError("risk_request_provider e risk_assessor devem ser configurados juntos")
++        if risk_request_provider is not None and not callable(
++            getattr(risk_request_provider, "build_request", None)
++        ):
++            raise TypeError("risk_request_provider deve expor build_request()")
++        if risk_assessor is not None and not callable(getattr(risk_assessor, "assess", None)):
++            raise TypeError("risk_assessor deve expor assess()")
+         self.data_service = data_service
+         self.strategies = tuple(strategies)
+         self.advisor = advisor
+         self.rag = rag
+         self.backtester = backtester or Backtester()
+         self.minimum_bars = max(minimum_bars, max(s.min_bars for s in strategies))
++        self.risk_request_provider = risk_request_provider
++        self.risk_assessor = risk_assessor
+ 
+     @staticmethod
+     def _validate_symbols(symbols) -> list:
+@@ -169,11 +186,109 @@
+             "message": str(exc)[:500],
+         }
+ 
++    @staticmethod
++    def _risk_not_assessed(asset: str, strategy: str, reason_code: str,
++                           *, action: str | None = None, message: str | None = None) -> dict:
++        result = {
++            "schema_version": "1.0",
++            "request_id": None,
++            "account_id": None,
++            "asset": asset,
++            "strategy": strategy,
++            "action": action,
++            "status": "NOT_ASSESSED",
++            "reason_code": reason_code,
++            "policy_hash": None,
++            "violations": [],
++            "authorization_issued": False,
++            "execution": "DISABLED",
++            "applicable": action in ("LONG", "SHORT"),
++        }
++        if message:
++            result["message"] = message[:300]
++        return result
++
++    @staticmethod
++    def _aggregate_risk_status(assessments: list[dict]) -> str:
++        applicable = [item for item in assessments if item.get("applicable", True)]
++        if not applicable:
++            return "NOT_ASSESSED"
++        statuses = {item.get("status") for item in applicable}
++        if len(statuses) == 1:
++            return next(iter(statuses))
++        return "PARTIAL"
++
++    def _assess_strategy_risk(self, asset: str, strategy: str, signal,
++                              *, timeframe: str, reference_price: float) -> dict:
++        action = signal.action
++        if action == "FLAT":
++            return self._risk_not_assessed(
++                asset, strategy, "NO_DIRECTIONAL_SIGNAL", action=action
++            )
++        if self.risk_request_provider is None or self.risk_assessor is None:
++            return self._risk_not_assessed(
++                asset, strategy, "RISK_ADVISORY_NOT_CONFIGURED", action=action
++            )
++        signal_payload = {
++            "action": action,
++            "strength": float(signal.strength),
++            "reason": dict(signal.reason),
++        }
++        try:
++            request = self.risk_request_provider.build_request(
++                asset=asset,
++                strategy=strategy,
++                signal=signal_payload,
++                timeframe=timeframe,
++                reference_price=reference_price,
++            )
++        except Exception as exc:
++            return self._risk_not_assessed(
++                asset, strategy, "RISK_REQUEST_BUILD_FAILED", action=action,
++                message=f"{type(exc).__name__}: {exc}",
++            )
++        if not isinstance(request, RiskAssessmentRequest):
++            return self._risk_not_assessed(
++                asset, strategy, "INVALID_RISK_REQUEST_CONTRACT", action=action
++            )
++        if (request.asset != asset or request.strategy != strategy
++                or request.action != action or request.timeframe != timeframe
++                or request.signal_strength != float(signal.strength)
++                or request.reference_price != float(reference_price)):
++            return self._risk_not_assessed(
++                asset, strategy, "RISK_REQUEST_CONTEXT_MISMATCH", action=action
++            )
++        try:
++            result = self.risk_assessor.assess(request)
++        except Exception as exc:
++            return self._risk_not_assessed(
++                asset, strategy, "RISK_ASSESSOR_FAILED", action=action,
++                message=f"{type(exc).__name__}: {exc}",
++            )
++        if not isinstance(result, RiskAssessmentResult):
++            return self._risk_not_assessed(
++                asset, strategy, "INVALID_RISK_RESULT_CONTRACT", action=action
++            )
++        if (result.request_id != request.request_id
++                or result.asset != asset or result.strategy != strategy
++                or result.account_id != request.account_id
++                or result.policy_hash != request.policy_hash
++                or result.authorization_issued is not False
++                or result.execution != "DISABLED"):
++            return self._risk_not_assessed(
++                asset, strategy, "RISK_RESULT_CONTEXT_MISMATCH", action=action
++            )
++        payload = result.to_dict()
++        payload["action"] = action
++        payload["applicable"] = True
++        return payload
++
+     def _analyze_asset(self, asset: str, *, source: str, timeframe: str,
+                        limit: int, end_time, events: list) -> AssetAnalysis:
+         errors = []
+         signals = []
+         backtests = []
++        risk_assessments = []
+         knowledge = None
+         advisory = None
+         bars = []
+@@ -227,6 +342,27 @@
+                     "strength": signal.strength,
+                     "reason": dict(signal.reason),
+                 })
++            except Exception as exc:
++                error = self._error(f"QUANT:{strategy.name}", exc)
++                errors.append(error)
++                events.append(OrchestrationEvent(
++                    _now(), asset, f"QUANT:{strategy.name}", "FAILED", error,
++                ))
++                continue
++
++            assessment = self._assess_strategy_risk(
++                asset, strategy.name, signal, timeframe=timeframe,
++                reference_price=last_bar.close,
++            )
++            risk_assessments.append(assessment)
++            events.append(OrchestrationEvent(
++                _now(), asset, f"RISK:{strategy.name}", assessment["status"],
++                {"reason_code": assessment["reason_code"],
++                 "policy_hash": assessment.get("policy_hash"),
++                 "authorization_issued": False},
++            ))
++
++            try:
+                 report = self.backtester.run(
+                     strategy, bars, symbol=asset, timeframe=timeframe,
+                 )
+@@ -238,14 +374,14 @@
+                     "warnings": list(report.warnings),
+                 })
+                 events.append(OrchestrationEvent(
+-                    _now(), asset, f"QUANT:{strategy.name}", "OK",
++                    _now(), asset, f"QUANT_BACKTEST:{strategy.name}", "OK",
+                     {"signal": signal.action, "trade_count": len(report.trades)},
+                 ))
+             except Exception as exc:
+-                error = self._error(f"QUANT:{strategy.name}", exc)
++                error = self._error(f"QUANT_BACKTEST:{strategy.name}", exc)
+                 errors.append(error)
+                 events.append(OrchestrationEvent(
+-                    _now(), asset, f"QUANT:{strategy.name}", "FAILED", error,
++                    _now(), asset, f"QUANT_BACKTEST:{strategy.name}", "FAILED", error,
+                 ))
+ 
+         query = f"{asset} {timeframe} estrategia indicadores risco mercado"
+@@ -289,10 +425,12 @@
+                 errors.append(error)
+                 events.append(OrchestrationEvent(_now(), asset, "BRAIN:ADVISOR", "FAILED", error))
+ 
+-        events.append(OrchestrationEvent(
+-            _now(), asset, "RISK_PRECHECK", "NOT_RUN",
+-            {"reason": "orquestrador analitico nao possui adaptador de risco; nenhuma autorizacao emitida"},
+-        ))
++        if not risk_assessments:
++            events.append(OrchestrationEvent(
++                _now(), asset, "RISK_ASSESSMENT", "NOT_ASSESSED",
++                {"reason_code": "NO_STRATEGY_SIGNAL", "authorization_issued": False},
++            ))
++        risk_status = self._aggregate_risk_status(risk_assessments)
+         status = "OK" if not errors else ("PARTIAL" if signals or backtests else "FAILED")
+         events.append(OrchestrationEvent(
+             _now(), asset, "ASSET_COMPLETE", status,
+@@ -312,6 +450,8 @@
+             knowledge=knowledge,
+             advisory=advisory,
+             errors=tuple(errors),
++            risk_status=risk_status,
++            risk_assessments=tuple(risk_assessments),
+         )
+ 
+     def run(self, symbols, *, source: str, timeframe: str,
+@@ -361,4 +501,9 @@
+             assets=tuple(analyses),
+             events=tuple(events),
+             errors=tuple(run_errors),
++            risk_assessment=(
++                "ADVISORY_ONLY_NOT_AUTHORIZATION"
++                if self.risk_assessor is not None
++                else "NOT_PERFORMED_BY_ANALYTIC_ORCHESTRATOR"
++            ),
+         )
+diff -ruN a/investai_orchestrator/tests/test_engine.py b/investai_orchestrator/tests/test_engine.py
+--- a/investai_orchestrator/tests/test_engine.py	2026-12-25 23:13:42.822674345 +0000
++++ b/investai_orchestrator/tests/test_engine.py	2026-12-25 23:44:29.947351393 +0000
+@@ -193,7 +193,14 @@
+         self.assertEqual(len(asset.errors), 3)
+         self.assertIsNone(asset.knowledge)
+         self.assertIsNone(asset.advisory)
+-        self.assertTrue(any(event.stage == "RISK_PRECHECK" and event.status == "NOT_RUN" for event in report.events))
++        self.assertTrue(any(
++            event.stage == "RISK:ma_cross" and event.status == "NOT_ASSESSED"
++            for event in report.events
++        ))
++        self.assertEqual(asset.risk_status, "NOT_ASSESSED")
++        self.assertFalse(any(
++            item.get("authorization_issued", False) for item in asset.risk_assessments
++        ))
+ 
+     def test_provider_contract_mismatch_is_rejected(self):
+         from types import SimpleNamespace
+diff -ruN a/investai_orchestrator/tests/test_risk_contract.py b/investai_orchestrator/tests/test_risk_contract.py
+--- a/investai_orchestrator/tests/test_risk_contract.py	1970-01-01 00:00:00.000000000 +0000
++++ b/investai_orchestrator/tests/test_risk_contract.py	2026-12-25 23:47:25.517083168 +0000
+@@ -0,0 +1,214 @@
++"""Integracao ORCHESTRATOR/RISK apenas consultiva e com contrato tipado."""
++
++import tempfile
++import unittest
++from pathlib import Path
++
++from investai_data import DataService, default_registry
++from investai_orchestrator import AnalysisOrchestrator
++from investai_quant import Signal, Strategy
++from investai_risk import (
++    PortfolioLimits,
++    PortfolioRiskAdvisory,
++    SimulationRiskRequestBuilder,
++)
++from simulation.engine import SimulationEngine
++
++
++class FixedLongStrategy(Strategy):
++    name = "fixed_long"
++    min_bars = 2
++
++    def evaluate(self, bars, index=None):
++        return Signal("LONG", 80.0, {"source": "test_fixture"})
++
++
++class FixedFlatStrategy(Strategy):
++    name = "fixed_flat"
++    min_bars = 2
++
++    def evaluate(self, bars, index=None):
++        return Signal("FLAT", 0.0, {"source": "test_fixture"})
++
++
++class _SnapshotEngine:
++    def __init__(self, base_engine, positions, *, equity):
++        self.base_engine = base_engine
++        self.base_snapshot = base_engine.get_portfolio_risk_snapshot()
++        self.positions = positions
++        self.equity = equity
++
++    def get_portfolio_risk_snapshot(self):
++        snapshot = dict(self.base_snapshot)
++        snapshot["open_positions"] = [dict(item) for item in self.positions]
++        snapshot["open_exposure"] = sum(
++            item["entry_price"] * item["quantity"] for item in self.positions
++        )
++        snapshot["cash_balance"] = self.equity - snapshot["open_exposure"]
++        snapshot["equity"] = self.equity
++        return snapshot
++
++
++class TestOrchestratorRiskContract(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.engine = SimulationEngine(
++            database_path=Path(self.tmp.name) / "orchestrator-risk.db",
++            initial_balance=10_000,
++            account_name="orchestrator-risk",
++            fee_rate=0,
++            slippage_rate=0,
++            max_exposure_pct=100,
++            portfolio_limits=PortfolioLimits(
++                max_open_positions=5,
++                max_concentration_percent=100,
++                max_open_risk_percent=100,
++                max_by_asset_class_percent={"CRYPTO": 25, "ETF": 100},
++            ),
++            portfolio_metadata_by_symbol={
++                "BTCUSDT": {"asset_class": "CRYPTO"},
++                "IVVB11": {"asset_class": "ETF"},
++            },
++        )
++        # Posicao ETF sintetica no snapshot: o teste exercita o contrato
++        # ORCHESTRATOR/RISK, nao a autorizacao de abertura do motor legado.
++        self.snapshot_engine = _SnapshotEngine(
++            self.engine,
++            [{"asset": "IVVB11", "entry_price": 100.0, "quantity": 50.0,
++              "stop_price": 99.0}],
++            equity=10_000.0,
++        )
++        self.request_builder = SimulationRiskRequestBuilder(
++            self.snapshot_engine,
++            lambda asset, strategy, signal, price, timeframe: {
++                "pending_notional": 500,
++                "pending_risk": 5,
++            },
++        )
++        self.assessor = PortfolioRiskAdvisory.from_engine(self.snapshot_engine)
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def make_orchestrator(self, *, strategy=None, provider=None, assessor=None):
++        return AnalysisOrchestrator(
++            DataService(default_registry()),
++            [strategy or FixedLongStrategy()],
++            minimum_bars=2,
++            risk_request_provider=provider,
++            risk_assessor=assessor,
++        )
++
++    def run_one(self, orchestrator):
++        return orchestrator.run(
++            ["BTCUSDT"], source="synthetic", timeframe="1h", limit=60
++        )
++
++    def test_within_policy_is_assessed_but_never_authorized(self):
++        orchestrator = self.make_orchestrator(
++            provider=self.request_builder, assessor=self.assessor
++        )
++        report = self.run_one(orchestrator).to_dict()
++        asset = report["assets"][0]
++        # 500 / 10,000 = 5%, below 25% CRYPTO policy limit.
++        self.assertEqual(asset["risk_status"], "ASSESSED")
++        self.assertEqual(asset["risk_assessments"][0]["status"], "ASSESSED")
++        self.assertEqual(report["risk_assessment"], "ADVISORY_ONLY_NOT_AUTHORIZATION")
++        self.assertFalse(report["risk_authorization_issued"])
++        self.assertFalse(report["financial_orders_sent"])
++        self.assertEqual(report["execution"], "DISABLED")
++
++    def test_policy_violation_is_reported_as_blocked(self):
++        large_builder = SimulationRiskRequestBuilder(
++            self.snapshot_engine,
++            lambda *args: {"pending_notional": 3_000, "pending_risk": 5},
++        )
++        report = self.run_one(self.make_orchestrator(
++            provider=large_builder, assessor=self.assessor
++        )).to_dict()
++        asset = report["assets"][0]
++        self.assertEqual(asset["risk_status"], "BLOCKED")
++        self.assertEqual(asset["risk_assessments"][0]["status"], "BLOCKED")
++        self.assertTrue(asset["risk_assessments"][0]["violations"])
++        self.assertFalse(asset["risk_assessments"][0]["authorization_issued"])
++
++    def test_without_adapters_remains_not_assessed(self):
++        report = self.run_one(self.make_orchestrator()).to_dict()
++        asset = report["assets"][0]
++        self.assertEqual(asset["risk_status"], "NOT_ASSESSED")
++        self.assertEqual(
++            asset["risk_assessments"][0]["reason_code"],
++            "RISK_ADVISORY_NOT_CONFIGURED",
++        )
++        self.assertEqual(
++            report["risk_assessment"],
++            "NOT_PERFORMED_BY_ANALYTIC_ORCHESTRATOR",
++        )
++
++    def test_flat_signal_does_not_request_portfolio_risk(self):
++        report = self.run_one(self.make_orchestrator(
++            strategy=FixedFlatStrategy(),
++            provider=self.request_builder,
++            assessor=self.assessor,
++        )).to_dict()
++        item = report["assets"][0]["risk_assessments"][0]
++        self.assertEqual(item["status"], "NOT_ASSESSED")
++        self.assertEqual(item["reason_code"], "NO_DIRECTIONAL_SIGNAL")
++        self.assertFalse(item["applicable"])
++
++    def test_adapter_exception_degrades_to_not_assessed(self):
++        class FailingAssessor:
++            def assess(self, request):
++                raise RuntimeError("risk service unavailable")
++        item = self.run_one(self.make_orchestrator(
++            provider=self.request_builder, assessor=FailingAssessor()
++        )).to_dict()["assets"][0]["risk_assessments"][0]
++        self.assertEqual(item["status"], "NOT_ASSESSED")
++        self.assertEqual(item["reason_code"], "RISK_ASSESSOR_FAILED")
++        self.assertIn("risk service unavailable", item["message"])
++
++    def test_invalid_assessor_result_contract_is_rejected(self):
++        class InvalidAssessor:
++            def assess(self, request):
++                return {"status": "ASSESSED", "authorization_issued": False}
++        item = self.run_one(self.make_orchestrator(
++            provider=self.request_builder, assessor=InvalidAssessor()
++        )).to_dict()["assets"][0]["risk_assessments"][0]
++        self.assertEqual(item["status"], "NOT_ASSESSED")
++        self.assertEqual(item["reason_code"], "INVALID_RISK_RESULT_CONTRACT")
++
++    def test_mismatched_request_context_is_not_assessed(self):
++        class MismatchedProvider:
++            def build_request(self, **kwargs):
++                request = self_request_builder.build_request(**kwargs)
++                from dataclasses import replace
++                return replace(request, strategy="different_strategy")
++        self_request_builder = self.request_builder
++        item = self.run_one(self.make_orchestrator(
++            provider=MismatchedProvider(), assessor=self.assessor
++        )).to_dict()["assets"][0]["risk_assessments"][0]
++        self.assertEqual(item["status"], "NOT_ASSESSED")
++        self.assertEqual(item["reason_code"], "RISK_REQUEST_CONTEXT_MISMATCH")
++
++    def test_provider_cannot_change_reference_price_or_signal_strength(self):
++        class AlteredProvider:
++            def build_request(self, **kwargs):
++                from dataclasses import replace
++                request = self_request_builder.build_request(**kwargs)
++                return replace(request, reference_price=request.reference_price + 1.0)
++        self_request_builder = self.request_builder
++        item = self.run_one(self.make_orchestrator(
++            provider=AlteredProvider(), assessor=self.assessor
++        )).to_dict()["assets"][0]["risk_assessments"][0]
++        self.assertEqual(item["status"], "NOT_ASSESSED")
++        self.assertEqual(item["reason_code"], "RISK_REQUEST_CONTEXT_MISMATCH")
++
++    def test_provider_and_assessor_must_be_configured_together(self):
++        with self.assertRaises(ValueError):
++            self.make_orchestrator(provider=self.request_builder, assessor=None)
++        with self.assertRaises(ValueError):
++            self.make_orchestrator(provider=None, assessor=self.assessor)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff -ruN a/investai_risk/__init__.py b/investai_risk/__init__.py
+--- a/investai_risk/__init__.py	2026-12-25 22:20:42.000000000 +0000
++++ b/investai_risk/__init__.py	2026-12-25 23:43:47.779563626 +0000
+@@ -20,6 +20,7 @@
+ """
+ 
+ from investai_risk.audit import RiskAuditLog
++from investai_risk.advisory import PortfolioRiskAdvisory, SimulationRiskRequestBuilder
+ from investai_risk.authorization import RiskAuthorizationService
+ from investai_risk.exposure import ExposureCalculator, ExposureReport
+ from investai_risk.portfolio import (
+@@ -40,6 +41,8 @@
+     "ExposureReport",
+     "PortfolioLimits",
+     "PortfolioRiskManager",
++    "PortfolioRiskAdvisory",
++    "SimulationRiskRequestBuilder",
+     "PortfolioRiskReport",
+     "PortfolioStressTester",
+     "StressReport",
+diff -ruN a/investai_risk/advisory.py b/investai_risk/advisory.py
+--- a/investai_risk/advisory.py	1970-01-01 00:00:00.000000000 +0000
++++ b/investai_risk/advisory.py	2026-12-25 23:49:52.555280276 +0000
+@@ -0,0 +1,223 @@
++"""Avaliacao consultiva versionada de snapshots de carteira.
++
++Nao emite autorizacoes, nao consome nonce e nao abre/fecha posicoes. O
++SimulationEngine continua reavaliando a politica dentro da transacao final.
++"""
++
++import hashlib
++import json
++from collections.abc import Mapping
++from datetime import datetime, timezone
++from math import isfinite
++
++from investai_core.ids import new_id
++from investai_core.risk_contracts import (
++    RISK_CONTRACT_VERSION,
++    RiskAssessmentRequest,
++    RiskAssessmentResult,
++)
++from investai_risk.portfolio import PortfolioLimits, PortfolioRiskManager
++
++
++def _now() -> datetime:
++    return datetime.now(timezone.utc)
++
++
++def _parse_datetime(value):
++    if isinstance(value, datetime):
++        parsed = value
++    elif isinstance(value, str):
++        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
++    else:
++        raise ValueError("snapshot_at deve ser datetime ou ISO-8601")
++    if parsed.tzinfo is None or parsed.utcoffset() is None:
++        raise ValueError("snapshot_at deve possuir fuso horario")
++    return parsed.astimezone(timezone.utc)
++
++
++class PortfolioRiskAdvisory:
++    """Avalia requests contra uma politica imutavel/hashada.
++
++    `policy_snapshot` deve ser o objeto `portfolio_policy` retornado por
++    `SimulationEngine.get_portfolio_risk_snapshot()`. O hash e recalculado
++    localmente; qualquer divergencia invalida o assessor.
++    """
++
++    def __init__(self, policy_snapshot, *, account_id: str,
++                 max_snapshot_age_seconds: float = 30.0):
++        if not isinstance(account_id, str) or not account_id.strip():
++            raise ValueError("account_id e obrigatorio para vincular a politica")
++        if not isinstance(policy_snapshot, Mapping):
++            raise ValueError("policy_snapshot deve ser um mapeamento")
++        limits = policy_snapshot.get("limits")
++        metadata = policy_snapshot.get("metadata")
++        supplied_hash = policy_snapshot.get("config_hash")
++        if not isinstance(limits, Mapping) or not isinstance(metadata, Mapping):
++            raise ValueError("snapshot de politica incompleto")
++        if not isinstance(supplied_hash, str) or len(supplied_hash) != 64:
++            raise ValueError("config_hash invalido")
++        try:
++            int(supplied_hash, 16)
++        except ValueError:
++            raise ValueError("config_hash deve ser SHA-256 hexadecimal") from None
++        canonical = json.dumps(
++            {"limits": dict(limits), "metadata": dict(metadata)},
++            sort_keys=True, separators=(",", ":"), allow_nan=False,
++        )
++        actual_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
++        if actual_hash != supplied_hash:
++            raise ValueError("hash da politica nao confere")
++        if (isinstance(max_snapshot_age_seconds, bool)
++                or not isinstance(max_snapshot_age_seconds, (int, float))
++                or not isfinite(float(max_snapshot_age_seconds))
++                or max_snapshot_age_seconds <= 0):
++            raise ValueError("max_snapshot_age_seconds deve ser positivo e finito")
++        self.limits = PortfolioLimits(**dict(limits))
++        self.metadata_by_symbol = dict(metadata)
++        self.policy_hash = supplied_hash
++        self.account_id = account_id.strip()
++        self.max_snapshot_age_seconds = float(max_snapshot_age_seconds)
++        self._manager = PortfolioRiskManager(self.limits)
++
++    @classmethod
++    def from_engine(cls, engine, *, max_snapshot_age_seconds: float = 30.0):
++        getter = getattr(engine, "get_portfolio_risk_snapshot", None)
++        if not callable(getter):
++            raise TypeError("engine deve expor get_portfolio_risk_snapshot()")
++        snapshot = getter()
++        policy = snapshot.get("portfolio_policy") if isinstance(snapshot, Mapping) else None
++        account_id = snapshot.get("account_id") if isinstance(snapshot, Mapping) else None
++        if policy is None:
++            raise ValueError("conta nao possui politica multidimensional configurada")
++        return cls(
++            policy, account_id=account_id,
++            max_snapshot_age_seconds=max_snapshot_age_seconds,
++        )
++
++    def _not_assessed(self, request, code, age=None):
++        return RiskAssessmentResult(
++            request_id=request.request_id,
++            account_id=request.account_id,
++            asset=request.asset,
++            strategy=request.strategy,
++            status="NOT_ASSESSED",
++            reason_code=code,
++            policy_hash=request.policy_hash,
++            assessed_at=_now(),
++            snapshot_age_seconds=age,
++        )
++
++    def assess(self, request: RiskAssessmentRequest) -> RiskAssessmentResult:
++        if not isinstance(request, RiskAssessmentRequest):
++            raise TypeError("request deve ser RiskAssessmentRequest")
++        if request.schema_version != RISK_CONTRACT_VERSION:
++            return self._not_assessed(request, "UNSUPPORTED_CONTRACT_VERSION")
++        if request.account_id != self.account_id:
++            return self._not_assessed(request, "ACCOUNT_CONTEXT_MISMATCH")
++        if request.policy_hash != self.policy_hash:
++            return self._not_assessed(request, "POLICY_HASH_MISMATCH")
++
++        now = _now()
++        age = (now - request.snapshot_at).total_seconds()
++        if age < -5.0:
++            return self._not_assessed(request, "SNAPSHOT_FROM_FUTURE", 0.0)
++        age = max(age, 0.0)
++        if age > self.max_snapshot_age_seconds:
++            return self._not_assessed(request, "STALE_SNAPSHOT", age)
++
++        try:
++            report = self._manager.check_snapshot(
++                list(request.open_positions),
++                request.equity,
++                pending_opens=1,
++                pending_notional=request.pending_notional,
++                pending_symbol=request.asset,
++                pending_risk=request.pending_risk,
++                metadata_by_symbol=self.metadata_by_symbol,
++                account_id=request.account_id,
++            )
++        except (TypeError, ValueError, KeyError) as exc:
++            return self._not_assessed(
++                request, f"INVALID_SNAPSHOT:{type(exc).__name__}", age
++            )
++
++        if report.ok:
++            return RiskAssessmentResult(
++                request_id=request.request_id,
++                account_id=request.account_id,
++                asset=request.asset,
++                strategy=request.strategy,
++                status="ASSESSED",
++                reason_code="WITHIN_CONFIGURED_POLICY",
++                policy_hash=request.policy_hash,
++                assessed_at=now,
++                snapshot_age_seconds=age,
++            )
++        return RiskAssessmentResult(
++            request_id=request.request_id,
++            account_id=request.account_id,
++            asset=request.asset,
++            strategy=request.strategy,
++            status="BLOCKED",
++            reason_code="PORTFOLIO_POLICY_VIOLATION",
++            policy_hash=request.policy_hash,
++            assessed_at=now,
++            violations=tuple(report.violations),
++            snapshot_age_seconds=age,
++        )
++
++
++class SimulationRiskRequestBuilder:
++    """Adapta snapshot simulado + sizer explícito ao contrato ORCHESTRATOR/RISK.
++
++    O sizer é obrigatório: o módulo não inventa notional ou risco por sinal.
++    Assinatura do callback:
++      sizer(asset, strategy, signal_dict, reference_price, timeframe)
++        -> {"pending_notional": float, "pending_risk": float}
++    """
++
++    def __init__(self, engine, proposal_sizer):
++        if not callable(getattr(engine, "get_portfolio_risk_snapshot", None)):
++            raise TypeError("engine deve expor get_portfolio_risk_snapshot()")
++        if not callable(proposal_sizer):
++            raise TypeError("proposal_sizer deve ser callable")
++        self.engine = engine
++        self.proposal_sizer = proposal_sizer
++
++    def build_request(self, *, asset, strategy, signal, timeframe, reference_price):
++        if not isinstance(signal, Mapping):
++            raise ValueError("signal deve ser um mapeamento")
++        snapshot = self.engine.get_portfolio_risk_snapshot()
++        if not isinstance(snapshot, Mapping) or snapshot.get("schema_version") != "1.0":
++            raise ValueError("snapshot de carteira ausente ou incompatível")
++        if snapshot.get("execution") != "DISABLED":
++            raise ValueError("snapshot nao esta em modo consultivo")
++        if not isinstance(snapshot.get("account_id"), str) or not snapshot["account_id"].strip():
++            raise ValueError("snapshot sem account_id valido")
++        policy = snapshot.get("portfolio_policy")
++        if not isinstance(policy, Mapping):
++            raise ValueError("politica multidimensional nao configurada")
++        proposal = self.proposal_sizer(
++            asset, strategy, dict(signal), float(reference_price), timeframe
++        )
++        if not isinstance(proposal, Mapping):
++            raise ValueError("proposal_sizer deve retornar um mapeamento")
++        required = {"pending_notional", "pending_risk"}
++        if not required.issubset(proposal):
++            raise ValueError("proposal_sizer precisa fornecer pending_notional e pending_risk")
++        return RiskAssessmentRequest(
++            request_id=new_id("riskreq"),
++            account_id=str(snapshot["account_id"]),
++            asset=str(asset).upper(),
++            strategy=str(strategy),
++            timeframe=str(timeframe),
++            action=str(signal.get("action")),
++            signal_strength=signal.get("strength"),
++            reference_price=reference_price,
++            equity=snapshot["equity"],
++            open_positions=snapshot["open_positions"],
++            pending_notional=proposal["pending_notional"],
++            pending_risk=proposal["pending_risk"],
++            policy_hash=policy["config_hash"],
++            snapshot_at=_parse_datetime(snapshot["snapshot_at"]),
++        )
+diff -ruN a/investai_risk/exposure.py b/investai_risk/exposure.py
+--- a/investai_risk/exposure.py	2026-12-25 22:10:10.000000000 +0000
++++ b/investai_risk/exposure.py	2026-12-25 23:46:46.736668270 +0000
+@@ -6,13 +6,14 @@
+ """
+ 
+ from dataclasses import dataclass
++from collections.abc import Mapping
+ from math import isfinite
+ from numbers import Real
+ 
+ 
+ def _field(item, name: str):
+     """Le um campo de position (dict do legado OU objeto fake)."""
+-    if isinstance(item, dict):
++    if isinstance(item, Mapping):
+         return item.get(name)
+     return getattr(item, name, None)
+ 
+diff -ruN a/investai_risk/tests/test_advisory.py b/investai_risk/tests/test_advisory.py
+--- a/investai_risk/tests/test_advisory.py	1970-01-01 00:00:00.000000000 +0000
++++ b/investai_risk/tests/test_advisory.py	2026-12-25 23:49:31.999440705 +0000
+@@ -0,0 +1,258 @@
++"""Contrato versionado de consulta RISK sem autoridade de execucao."""
++
++import dataclasses
++import tempfile
++import unittest
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++
++from investai_core import ContractError, RiskAssessmentResult
++from investai_risk import (
++    PortfolioLimits,
++    PortfolioRiskAdvisory,
++    SimulationRiskRequestBuilder,
++)
++from simulation.engine import SimulationEngine
++
++
++class _SnapshotEngine:
++    def __init__(self, base_engine, base_snapshot, positions, *, equity):
++        self.base_engine = base_engine
++        self.base_snapshot = base_snapshot
++        self.positions = positions
++        self.equity = equity
++
++    def get_portfolio_risk_snapshot(self):
++        snapshot = dict(self.base_snapshot)
++        snapshot["open_positions"] = [dict(item) for item in self.positions]
++        snapshot["open_exposure"] = sum(
++            item["entry_price"] * item["quantity"] for item in self.positions
++        )
++        snapshot["cash_balance"] = self.equity - snapshot["open_exposure"]
++        snapshot["equity"] = self.equity
++        return snapshot
++
++
++class TestPortfolioRiskAdvisory(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.db = Path(self.tmp.name) / "risk-advisory.db"
++        self.limits = PortfolioLimits(
++            max_open_positions=5,
++            max_concentration_percent=100.0,
++            max_open_risk_percent=100.0,
++            max_by_asset_class_percent={"CRYPTO": 40.0, "ETF": 100.0},
++        )
++        self.metadata = {
++            "BTCUSDT": {"asset_class": "CRYPTO"},
++            "ETHUSDT": {"asset_class": "CRYPTO"},
++            "IVVB11": {"asset_class": "ETF"},
++        }
++        self.engine = SimulationEngine(
++            database_path=self.db,
++            initial_balance=2000.0,
++            account_name="advisory",
++            fee_rate=0.0,
++            slippage_rate=0.0,
++            max_exposure_pct=100.0,
++            portfolio_limits=self.limits,
++            portfolio_metadata_by_symbol=self.metadata,
++        )
++        # O snapshot de teste inclui uma posicao ETF sintetica. Assim, a
++        # avaliacao consultiva testa concentracao sem depender dos limites de
++        # autorizacao por operacao do motor legado.
++        base_snapshot = self.engine.get_portfolio_risk_snapshot()
++        self.snapshot_engine = _SnapshotEngine(
++            self.engine,
++            base_snapshot,
++            [{"asset": "IVVB11", "entry_price": 100.0, "quantity": 10.0,
++              "stop_price": 99.0}],
++            equity=2000.0,
++        )
++        self.assessor = PortfolioRiskAdvisory.from_engine(self.snapshot_engine)
++        self.builder = SimulationRiskRequestBuilder(
++            self.snapshot_engine,
++            lambda asset, strategy, signal, price, timeframe: {
++                "pending_notional": 100.0,
++                "pending_risk": 5.0,
++            },
++        )
++        self.signal = {"action": "LONG", "strength": 75.0, "reason": {"test": True}}
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def build_request(self, *, notional=None):
++        if notional is None:
++            builder = self.builder
++        else:
++            builder = SimulationRiskRequestBuilder(
++                self.snapshot_engine,
++                lambda *args: {"pending_notional": notional, "pending_risk": 5.0},
++            )
++        return builder.build_request(
++            asset="BTCUSDT", strategy="ma_cross", signal=self.signal,
++            timeframe="1h", reference_price=100.0,
++        )
++
++    def test_builder_and_assessor_return_assessed_without_authorization(self):
++        request = self.build_request()
++        result = self.assessor.assess(request)
++        self.assertIsInstance(result, RiskAssessmentResult)
++        self.assertEqual(result.status, "ASSESSED")
++        self.assertEqual(result.reason_code, "WITHIN_CONFIGURED_POLICY")
++        self.assertFalse(result.authorization_issued)
++        self.assertEqual(result.execution, "DISABLED")
++        self.assertEqual(result.policy_hash, request.policy_hash)
++
++    def test_group_concentration_violation_returns_blocked(self):
++        request = self.build_request(notional=1000.0)
++        result = self.assessor.assess(request)
++        self.assertEqual(result.status, "BLOCKED")
++        self.assertTrue(any("CONCENTRACAO_ASSET_CLASS" in item for item in result.violations))
++        self.assertFalse(result.authorization_issued)
++
++    def test_policy_hash_mismatch_is_not_assessed(self):
++        request = self.build_request()
++        altered = dataclasses.replace(request, policy_hash="0" * 64)
++        result = self.assessor.assess(altered)
++        self.assertEqual(result.status, "NOT_ASSESSED")
++        self.assertEqual(result.reason_code, "POLICY_HASH_MISMATCH")
++
++    def test_request_from_another_account_is_not_assessed(self):
++        request = self.build_request()
++        foreign = dataclasses.replace(request, account_id="different-account")
++        result = self.assessor.assess(foreign)
++        self.assertEqual(result.status, "NOT_ASSESSED")
++        self.assertEqual(result.reason_code, "ACCOUNT_CONTEXT_MISMATCH")
++
++    def test_stale_snapshot_is_not_assessed(self):
++        request = self.build_request()
++        stale = dataclasses.replace(
++            request, snapshot_at=datetime.now(timezone.utc) - timedelta(minutes=5)
++        )
++        result = self.assessor.assess(stale)
++        self.assertEqual(result.status, "NOT_ASSESSED")
++        self.assertEqual(result.reason_code, "STALE_SNAPSHOT")
++
++    def test_future_snapshot_is_not_assessed(self):
++        request = self.build_request()
++        future = dataclasses.replace(
++            request, snapshot_at=datetime.now(timezone.utc) + timedelta(minutes=2)
++        )
++        result = self.assessor.assess(future)
++        self.assertEqual(result.status, "NOT_ASSESSED")
++        self.assertEqual(result.reason_code, "SNAPSHOT_FROM_FUTURE")
++
++    def test_advisory_constructor_rejects_invalid_policy_envelopes(self):
++        valid = self.engine.get_portfolio_risk_snapshot()["portfolio_policy"]
++        account = str(self.engine.account_id)
++        bad_cases = [
++            (None, account, 30.0),
++            ({"limits": {}, "metadata": {}}, account, 30.0),
++            ({**valid, "config_hash": "short"}, account, 30.0),
++            ({**valid, "config_hash": "z" * 64}, account, 30.0),
++            (valid, "", 30.0),
++            (valid, account, 0.0),
++            (valid, account, True),
++            (valid, account, float("inf")),
++        ]
++        for policy, account_id, age in bad_cases:
++            with self.subTest(policy=policy, account_id=account_id, age=age):
++                with self.assertRaises((TypeError, ValueError)):
++                    PortfolioRiskAdvisory(
++                        policy, account_id=account_id,
++                        max_snapshot_age_seconds=age,
++                    )
++
++    def test_from_engine_rejects_missing_contract_or_policy(self):
++        with self.assertRaises(TypeError):
++            PortfolioRiskAdvisory.from_engine(object())
++
++        class NoPolicy:
++            def get_portfolio_risk_snapshot(self):
++                return {"account_id": "a", "portfolio_policy": None}
++
++        with self.assertRaisesRegex(ValueError, "politica"):
++            PortfolioRiskAdvisory.from_engine(NoPolicy())
++
++    def test_builder_rejects_invalid_engine_and_sizer(self):
++        with self.assertRaises(TypeError):
++            SimulationRiskRequestBuilder(object(), lambda *args: {})
++        with self.assertRaises(TypeError):
++            SimulationRiskRequestBuilder(self.snapshot_engine, None)
++
++    def test_builder_rejects_invalid_signal_snapshot_and_sizer_output(self):
++        with self.assertRaisesRegex(ValueError, "signal"):
++            self.builder.build_request(
++                asset="BTCUSDT", strategy="s", signal=[], timeframe="1h",
++                reference_price=100,
++            )
++
++        class SnapshotStub:
++            def __init__(self, snapshot):
++                self.snapshot = snapshot
++            def get_portfolio_risk_snapshot(self):
++                return dict(self.snapshot)
++
++        base = self.snapshot_engine.get_portfolio_risk_snapshot()
++        cases = [
++            ({**base, "schema_version": "2.0"}, self.builder.proposal_sizer),
++            ({**base, "execution": "PAPER"}, self.builder.proposal_sizer),
++            ({**base, "account_id": None}, self.builder.proposal_sizer),
++            ({**base, "portfolio_policy": None}, self.builder.proposal_sizer),
++            (base, lambda *args: None),
++            (base, lambda *args: {"pending_notional": 10}),
++        ]
++        for snapshot, sizer in cases:
++            with self.subTest(snapshot=snapshot, sizer=sizer):
++                builder = SimulationRiskRequestBuilder(SnapshotStub(snapshot), sizer)
++                with self.assertRaises((TypeError, ValueError, KeyError)):
++                    builder.build_request(
++                        asset="BTCUSDT", strategy="s", signal=self.signal,
++                        timeframe="1h", reference_price=100,
++                    )
++
++    def test_advisory_rejects_non_request_and_marks_invalid_positions_not_assessed(self):
++        with self.assertRaises(TypeError):
++            self.assessor.assess({"status": "ASSESSED"})
++        request = self.build_request()
++        malformed_position = dataclasses.replace(
++            request,
++            open_positions=({"asset": "IVVB11", "entry_price": "bad", "quantity": 1.0},),
++        )
++        result = self.assessor.assess(malformed_position)
++        self.assertEqual(result.status, "NOT_ASSESSED")
++        self.assertTrue(result.reason_code.startswith("INVALID_SNAPSHOT:"))
++
++    def test_policy_snapshot_hash_tampering_is_rejected(self):
++        snapshot = self.engine.get_portfolio_risk_snapshot()["portfolio_policy"]
++        snapshot["metadata"] = {"BTCUSDT": {"asset_class": "ETF"}}
++        with self.assertRaisesRegex(ValueError, "hash da politica"):
++            PortfolioRiskAdvisory(snapshot, account_id=str(self.engine.account_id))
++
++    def test_contract_rejects_invalid_authorization_or_status(self):
++        request = self.build_request()
++        with self.assertRaises(ContractError):
++            RiskAssessmentResult(
++                request_id=request.request_id, account_id=request.account_id,
++                asset=request.asset, strategy=request.strategy, status="ASSESSED",
++                reason_code="OK", policy_hash=request.policy_hash,
++                assessed_at=datetime.now(timezone.utc), authorization_issued=True,
++            )
++        with self.assertRaises(ContractError):
++            RiskAssessmentResult(
++                request_id=request.request_id, account_id=request.account_id,
++                asset=request.asset, strategy=request.strategy, status="BLOCKED",
++                reason_code="BLOCKED", policy_hash=request.policy_hash,
++                assessed_at=datetime.now(timezone.utc), violations=(),
++            )
++
++    def test_request_snapshot_is_immutable(self):
++        request = self.build_request()
++        with self.assertRaises(TypeError):
++            request.open_positions[0]["asset"] = "ETHUSDT"
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff -ruN a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml	2026-12-25 23:32:32.920677042 +0000
++++ b/pyproject.toml	2026-12-25 23:47:52.512067905 +0000
+@@ -1,6 +1,6 @@
+ [project]
+ name = "invest-ai"
+-version = "0.6.0"
++version = "0.7.0"
+ description = "Plataforma modular de pesquisa quantitativa, dados e risco em modo de simulacao"
+ requires-python = ">=3.11"
+ readme = "README.md"
+diff -ruN a/simulation/engine.py b/simulation/engine.py
+--- a/simulation/engine.py	2026-12-25 23:31:42.990339262 +0000
++++ b/simulation/engine.py	2026-12-25 23:43:31.549348639 +0000
+@@ -210,6 +210,52 @@
+     def portfolio_risk_enabled(self):
+         return self._portfolio_risk_manager is not None
+ 
++
++    def get_portfolio_risk_snapshot(self):
++        """Retorna snapshot consistente somente-leitura para avaliacao consultiva.
++
++        Posicoes, equity e politica sao lidas na mesma transacao SQLite. O
++        snapshot nao e uma autorizacao e pode ficar obsoleto imediatamente;
++        `open_position` reavalia os limites no proprio BEGIN IMMEDIATE.
++        """
++        snapshot_at = self._now()
++        with self._connect() as db:
++            db.execute("BEGIN")
++            account = db.execute(
++                "SELECT * FROM sim_accounts WHERE id=?", (self.account_id,)
++            ).fetchone()
++            if account is None:
++                raise SimulationError("Conta nao encontrada para snapshot de risco.")
++            rows = db.execute(
++                "SELECT * FROM sim_positions WHERE account_id=? AND status='OPEN' ORDER BY id",
++                (self.account_id,),
++            ).fetchall()
++            policy_row = db.execute(
++                "SELECT * FROM sim_portfolio_risk_policy WHERE account_id=?",
++                (self.account_id,),
++            ).fetchone()
++            positions = [dict(row) for row in rows]
++            exposure = sum(float(row["entry_notional"]) for row in rows)
++            policy = None
++            if policy_row is not None:
++                policy = {
++                    "limits": json.loads(policy_row["limits_json"]),
++                    "metadata": json.loads(policy_row["metadata_json"]),
++                    "config_hash": policy_row["config_hash"],
++                }
++        return {
++            "schema_version": "1.0",
++            "account_id": str(self.account_id),
++            "account_name": self.account_name,
++            "snapshot_at": snapshot_at,
++            "equity": float(account["cash_balance"]) + exposure,
++            "cash_balance": float(account["cash_balance"]),
++            "open_exposure": exposure,
++            "open_positions": positions,
++            "portfolio_policy": policy,
++            "execution": "DISABLED",
++        }
++
+     @property
+     def risk_manager(self):
+         """RiskManager dono do gate de abertura desta conta."""
+diff -ruN a/tests/test_simulation_portfolio_risk.py b/tests/test_simulation_portfolio_risk.py
+--- a/tests/test_simulation_portfolio_risk.py	2026-12-25 23:31:50.361059392 +0000
++++ b/tests/test_simulation_portfolio_risk.py	2026-12-25 23:49:00.433101554 +0000
+@@ -1,6 +1,7 @@
+ """Enforcement transacional dos limites de carteira no SimulationEngine."""
+ 
+ import sqlite3
++from contextlib import closing
+ import tempfile
+ import unittest
+ from pathlib import Path
+@@ -60,7 +61,7 @@
+                 "BTCUSDT", "LONG", 1.0, 100.0,
+                 stop_price=99.0, authorization=authorization,
+             )
+-        with sqlite3.connect(self.db) as con:
++        with closing(sqlite3.connect(self.db)) as con:
+             nonce_used = con.execute(
+                 "SELECT COUNT(*) FROM sim_authorization_usage WHERE nonce=?",
+                 (authorization.nonce,),
+@@ -107,11 +108,12 @@
+             )
+ 
+     def test_persisted_policy_hash_is_verified_on_restart(self):
+-        with sqlite3.connect(self.db) as con:
++        with closing(sqlite3.connect(self.db)) as con:
+             con.execute(
+                 "UPDATE sim_portfolio_risk_policy SET config_hash='tampered' WHERE account_id=?",
+                 (self.engine.account_id,),
+             )
++            con.commit()
+         with self.assertRaisesRegex(SimulationError, "Hash da politica"):
+             SimulationEngine(
+                 database_path=self.db,
+@@ -133,6 +135,29 @@
+                 stop_price=99.0, authorization=authorization,
+             )
+ 
++
++    def test_read_only_snapshot_contains_atomic_positions_equity_and_policy(self):
++        snapshot = self.engine.get_portfolio_risk_snapshot()
++        self.assertEqual(snapshot["schema_version"], "1.0")
++        self.assertEqual(snapshot["account_id"], str(self.engine.account_id))
++        self.assertEqual(snapshot["equity"], 2000.0)
++        self.assertEqual(snapshot["open_positions"], [])
++        with closing(sqlite3.connect(self.db)) as con:
++            expected_hash = con.execute(
++                "SELECT config_hash FROM sim_portfolio_risk_policy WHERE account_id=?",
++                (self.engine.account_id,),
++            ).fetchone()[0]
++        self.assertEqual(snapshot["portfolio_policy"]["config_hash"], expected_hash)
++        self.assertEqual(snapshot["execution"], "DISABLED")
++
++    def test_read_only_snapshot_reflects_open_positions(self):
++        self.open_authorized(self.engine, "IVVB11", 1.0)
++        snapshot = self.engine.get_portfolio_risk_snapshot()
++        self.assertEqual(len(snapshot["open_positions"]), 1)
++        self.assertEqual(snapshot["open_positions"][0]["asset"], "IVVB11")
++        self.assertAlmostEqual(snapshot["open_exposure"], 100.0)
++        self.assertAlmostEqual(snapshot["equity"], 2000.0)
++
+     def test_audit_state_reconciles_open_and_closed_positions(self):
+         position, _ = self.open_authorized(self.engine, "IVVB11", 1.0)
+         opened = self.engine.audit_state()
+@@ -147,11 +172,12 @@
+ 
+     def test_audit_detects_cash_drift_without_mutating_state(self):
+         self.open_authorized(self.engine, "IVVB11", 1.0)
+-        with sqlite3.connect(self.db) as con:
++        with closing(sqlite3.connect(self.db)) as con:
+             con.execute(
+                 "UPDATE sim_accounts SET cash_balance=cash_balance-7 WHERE id=?",
+                 (self.engine.account_id,),
+             )
++            con.commit()
+         before = self.engine.get_account()["cash_balance"]
+         report = self.engine.audit_state()
+         after = self.engine.get_account()["cash_balance"]
+diff -ruN a/tests_integration/test_dependency_matrix.py b/tests_integration/test_dependency_matrix.py
+--- a/tests_integration/test_dependency_matrix.py	2026-12-25 22:00:28.000000000 +0000
++++ b/tests_integration/test_dependency_matrix.py	2026-12-25 23:45:30.373537653 +0000
+@@ -70,6 +70,25 @@
+                 f"{sorted(violations)}",
+             )
+ 
++    def test_orchestrator_runtime_uses_only_shared_data_and_quant_contracts(self):
++        runtime_files = [
++            ROOT / "investai_orchestrator" / "engine.py",
++            ROOT / "investai_orchestrator" / "__init__.py",
++        ]
++        found = set()
++        for path in runtime_files:
++            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
++            for node in ast.walk(tree):
++                if isinstance(node, ast.Import):
++                    found.update(alias.name.split(".")[0] for alias in node.names)
++                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
++                    found.add(node.module.split(".")[0])
++        found -= set(sys.stdlib_module_names)
++        allowed = {"investai_core", "investai_quant", "investai_data", "investai_orchestrator"}
++        self.assertLessEqual(found, allowed)
++        for forbidden in ("investai_risk", "investai_brain", "simulation", "core", "markets"):
++            self.assertNotIn(forbidden, found)
++
+     def test_no_package_imports_brain_illegally(self):
+         """Nenhum pacote depende do BRAIN (ele e a folha consultiva)."""
+         for name in MATRIX:
+diff -ruN a/tests_integration/test_simulation_close_crash_recovery.py b/tests_integration/test_simulation_close_crash_recovery.py
+--- a/tests_integration/test_simulation_close_crash_recovery.py	2026-12-25 23:27:48.809882908 +0000
++++ b/tests_integration/test_simulation_close_crash_recovery.py	2026-12-25 23:49:00.433752780 +0000
+@@ -2,6 +2,7 @@
+ 
+ import os
+ import sqlite3
++from contextlib import closing
+ import subprocess
+ import sys
+ import tempfile
+@@ -81,7 +82,7 @@
+             self.assertAlmostEqual(
+                 reopened.get_account()["cash_balance"], cash_before
+             )
+-            with sqlite3.connect(db_path) as con:
++            with closing(sqlite3.connect(db_path)) as con:
+                 events = con.execute(
+                     "SELECT action FROM sim_events ORDER BY id"
+                 ).fetchall()

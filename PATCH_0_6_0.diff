@@ -1,0 +1,2357 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 41c08cc..4b1982d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,3 +1,16 @@
++## 0.6.0 — risco transacional e validacao quantitativa (25/12/2026)
++
++- `SimulationEngine` agora pode aplicar `PortfolioLimits` dentro da mesma transacao `BEGIN IMMEDIATE` da abertura simulada, usando snapshot lido na conexao que grava nonce, caixa, posicao e evento.
++- Politicas de portfolio e metadados por ativo ficam persistidos e hasheados por conta; reinicio restaura a politica. Alteracao divergente e bloqueada ate migracao explicita. Ausencia de metadados/limites dimensionais exigidos falha fechado.
++- Novo `audit_state()` somente-leitura reconcilia caixa, exposicao reservada, eventos OPEN/CLOSE, uso de autorizacoes, integridade SQLite e foreign keys.
++- Testes subprocess de crash durante fechamento simulados apos atualizacao do caixa e apos alteracao do estado da posicao confirmam rollback integral e reconstrucao valida.
++- `WFConfig` adiciona `purge_bars` e `embargo_bars`, incluidos nos hashes do protocolo e nos relatorios.
++- `StrategyLab.evaluate_nested()` faz selecao de candidatos somente no treino interno e pontua o escolhido no teste externo intocado; relatorios persistidos, candidatos continuam `RESEARCH_ONLY`.
++- `StrategyLab.compare_experiments()` aplica circular block bootstrap aos retornos OOS e correcao Holm para comparacoes multiplas, exigindo mesma coorte dataset/protocolo/simbolo/timeframe e destacando amostras insuficientes.
++- Novos testes de integracao, validacao estatistica, persistencia/imutabilidade de politica e auditoria de reconciliacao.
++
++Limites: a politica de portfolio e opcional e precisa ser configurada por conta; a migracao/alteracao de politica exige procedimento explicito. A comparacao estatistica e exploratoria, sensivel a janela e tamanho do bloco, e nao substitui SPA/Reality Check, validacao em outros regimes/mercados ou revisao independente. O ORCHESTRATOR continua sem autoridade para autorizar operacoes e declara `NOT_ASSESSED`. Sem validacao nativa em Termux/Android nesta sessao.
++
+ # Changelog
+ 
+ ## 0.5.0 — orquestracao, conhecimento governado e Strategy Lab (25/12/2026)
+diff --git a/ENTREGA.md b/ENTREGA.md
+index a7887c4..8db433e 100644
+--- a/ENTREGA.md
++++ b/ENTREGA.md
+@@ -1,45 +1,38 @@
+-# Entrega consolidada — INVEST AI 0.5.0
++# Entrega consolidada — INVEST AI 0.6.0
+ 
+ **Data:** 25/12/2026 | **Estado:** SIMULATION / advisory-only.
+ 
+-## Escopo desta entrega
++## Escopo
+ 
+-Cópia local da versão 0.4.0, expandida com as camadas ORCHESTRATOR, KNOWLEDGE e STRATEGY LAB. A versão anterior foi preservada. A entrega inclui o núcleo legado e os seis pacotes modulares, testes, documentação, scripts de qualidade, relatório técnico, patch incremental e manifesto SHA-256.
++Incremento sobre a base 0.5.0, preservada separadamente. Esta release fecha a integração transacional opcional dos limites multidimensionais de carteira no motor de simulação, acrescenta auditoria de reconciliação e testes de crash no fechamento e endurece o Strategy Lab com purge/embargo, nested walk-forward e comparação exploratória com circular block bootstrap + Holm.
+ 
+-## Validação final reproduzida
++## Recursos entregues
+ 
+-- 705 testes aprovados e 1.012 subtestes aprovados.
+-- `compileall` aprovado.
+-- 91,0% de cobertura nos seis pacotes modulares (`investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain`, `investai_orchestrator`).
+-- 4.292 instruções e 1.542 ramificações medidas.
+-- Testes focais das três camadas: 62 testes e 42 subtestes aprovados.
+-- Python 3.13.5, SQLite 3.46.1, pytest 9.0.2, coverage.py 7.13.3, Linux x86_64.
+-- `scripts/termux_validate.sh` passou no Linux, mas `PREFIX` não foi detectado. Não é validação nativa no Termux/Android.
++- `SimulationEngine` verifica limites configurados por conta no mesmo `BEGIN IMMEDIATE` da abertura; violações revertem nonce, caixa, posição e eventos.
++- Política e metadados persistidos por conta, hash SHA-256 verificado no reinício e divergência de configuração recusada.
++- `audit_state()` somente-leitura para SQLite, foreign keys, caixa, reservas, eventos e autorizações.
++- Crash/restart no fechamento simulado validado em subprocesso em dois pontos críticos.
++- `WFConfig` com purge/embargo e hashes de protocolo.
++- `StrategyLab.evaluate_nested()` com seleção interna e teste externo intocado.
++- `StrategyLab.compare_experiments()` com circular block bootstrap, correção Holm, compatibilidade de coorte e amostra mínima.
+ 
+-## Recursos adicionados
++## Validação
+ 
+-- **ORCHESTRATOR:** pipeline analítico DATA → QUANT → BRAIN, verificação de contrato de barras, isolamento de falhas por ativo/estratégia, eventos e relatório serializável. RISK é explicitamente `NOT_ASSESSED`; execução fica desativada.
+-- **KNOWLEDGE:** hash de conteúdo, metadados de procedência/validade, deduplicação concorrente opcional, ciclo de vida documental, backfill de documentos legados e citações RAG ampliadas.
+-- **STRATEGY LAB:** candidatos allowlisted, grades limitadas, avaliação walk-forward persistida, hashes de dataset/configuração/protocolo, idempotência e comparação sob mesma base de dados e protocolo.
++Os resultados finais reproduzidos, cobertura, comandos, ambiente e limitações estão em `TEST_RESULTS.txt`. A release só deve ser instalada depois de preservar backup da versão Termux e validar o banco de dados em cópia separada.
+ 
+-## Instalação e validação no Termux
++A validação disponível nesta sessão é Linux x86_64; não equivale a teste nativo Termux/Android. A aplicação continua SIMULATION/advisory-only.
+ 
+-1. Extraia em uma pasta nova; não sobrescreva a instalação existente.
+-2. Faça backup da pasta do projeto e de bancos/dados locais.
+-3. Instale Python e unzip: `pkg install python unzip`.
+-4. Instale dependências de desenvolvimento: `python -m pip install -r requirements-dev.txt`.
+-5. Execute `bash scripts/termux_validate.sh` e preserve a saída integral.
+-6. Só considere substituir a instalação principal depois da validação nativa no aparelho e de um teste de restauração do backup.
++## Compatibilidade e segurança
+ 
+-## Limites e segurança
++- Risk Gate HMAC legado permanece obrigatório.
++- A política multidimensional é opcional por conta para não alterar comportamento de contas legadas. A configuração é persistida; alterações futuras exigem migração explícita. Não há migrador automático nesta release.
++- ORCHESTRATOR continua sem autoridade de autorização (`NOT_ASSESSED`).
++- Nenhum broker, credencial ou envio de ordem real é habilitado.
++- Sem commit, push ou merge no GitHub.
+ 
+-- O projeto permanece `SIMULATION` / advisory-only. Não há credenciais de corretora nem negociação real.
+-- ORCHESTRATOR não chama o Risk Gate. `RISK_PRECHECK=NOT_RUN` é explícito; sinais não são autorizações.
+-- KNOWLEDGE não verifica automaticamente autoridade ou veracidade de uma fonte; trust tier é editorial.
+-- STRATEGY LAB não faz nested/purged CV, correção de múltiplos testes ou promoção automática; seus gates são heurísticos, não prova de rentabilidade.
+-- Os testes de integração usam provider sintético. A qualidade de APIs e cotações em tempo real não foi validada nesta etapa.
+-- Limites multidimensionais do RISK ainda são preflight/read-only, não enforcement atômico dentro do motor legado.
+-- Linux não substitui teste real no Termux/Android.
+-- Não houve push, commit, merge ou modificação remota no GitHub; `main` continua intacta.
++## Arquivos
+ 
+-Consulte `RELATORIO_ETAPA_0_5.md`, `TEST_RESULTS.txt`, `docs/ARCHITECTURE_STATUS.md` e `docs/ROADMAP.md`.
++- `PATCH_0_6_0.diff`: atualização incremental sobre a base 0.5.0.
++- `MANIFEST.sha256`: hashes dos arquivos entregues (exceto o próprio manifesto e artefatos gerados de patch/arquivo compactado, conforme relatório).
++- `TEST_RESULTS.txt`: resultados reproduzidos.
++- `RELATORIO_ETAPA_0_6.md`: relatório técnico e limitações.
+diff --git a/MANIFEST.sha256 b/MANIFEST.sha256
+index c2eef59..e197460 100644
+--- a/MANIFEST.sha256
++++ b/MANIFEST.sha256
+@@ -1,18 +1,20 @@
+ efe26955c6db672180c4cfef071fa704020ed7defbb69d2ad33c8edb72f0ad6b  ./.github/workflows/quality.yml
+ 149a587bd62f368d4e6d7ce9b9cb0db8c34921825bf49fa81a0fc1ab70b84737  ./.gitignore
+-e5c176ec2063e346d6ea38ad5b4c4abd56340616a6e2faa2e051d50a0c75ba9a  ./CHANGELOG.md
+-a872ea8c1d5ecfda4c36e8dfa04b76a642b951a276b0f9b3d2a1c8549239d7c8  ./ENTREGA.md
+-ee47152532c42d0db1b1876d95a853409a75c336d37ebaed6a31d2537d27dd59  ./PACOTES_MODULARES.md
++bc49115c33edf2733bf7617d640a0be94f32580dd43f156671103dc862ec2c66  ./CHANGELOG.md
++c1aef16f695d8cf91590d9ab424b77f8efdce966b90a733b75fc9db911287669  ./ENTREGA.md
++e22033826578745618bffd83d9bc111567244214e76b4e3e32ea7df5bad23406  ./PACOTES_MODULARES.md
++b55fb7222749c195a473c5018d89e35624aa7a31a50bb4892bbdf03ea25f141c  ./PATCH_0_5_0.diff
+ ebf9fe430d2a33e335568b8ec3b9d619a753c98b2899ae30df5315db3a65ac9a  ./PATCH_FULL_PROGRESS.diff
+ fc1b58248b02d5373a700a9edfc47a6a4def2dd8ccc24ca02405e0247570ffa8  ./PATCH_NEXT_STAGE.diff
+-331de52f5346d7c8277d795ace9660450fc85be27a8ef7c36f01696936145d9a  ./README.md
++2a2ceefa2c8e62f840f9396e097eb5bbdf1ac72fc7bde300e0ff19239b293a1e  ./README.md
+ a868823903ab6738418ec7239bf30ae5cf447ff7f63959bebe61fe5d5b1b9fb6  ./RELATORIO_ETAPA_0_4.md
+ e887ec912c1c7d30e2c2e705297a6cbc0c1523625fb05f3ba07b7de7949f98ec  ./RELATORIO_ETAPA_0_5.md
++d99bfa98e445a151ccbf35ad9d168078ab4a2a420dc460e9e3cd45fdf514d01b  ./RELATORIO_ETAPA_0_6.md
+ 10c2e06c925ddea4b65bc67c7854773730f8b9150a23b6491f27e05e1189245e  ./RELATORIO_FINAL_RISK_GATE.md
+ 087c0b21a01e9e4245bf0b7cfabc04be0d8e1c64aacf94e840235a5f9b28f796  ./RELATORIO_PROGRESSO_INTEGRAL.md
+ 5262572553808b63728a0265dc38156bec918698b4395e2e3c01dd3f100e0d2c  ./RELATORIO_RISK_GATE.md
+ ccc4aab15b63f7d38b13e2c0b1b6cfd0d309e5919f9a4c6e693cac43e4a1a24e  ./SECURITY.md
+-cb5443881debd6fd45b6b4f2bebccfe6afcc6da1e8f3266a9127fe8bed720e30  ./TEST_RESULTS.txt
++4064df433ca3f0eed47fff0409b01ff91ddf4047878b31d2b6d1ef501f6fb375  ./TEST_RESULTS.txt
+ e2bcfa80553ead78c3e82b94fdbcebbb6d1ce60bd0cdf82c865c5772cb714362  ./backups/continued_progress_pre_2026-12-25/audit.py
+ 2d56912d8c0aca2121cf22e5da55e720c30fb9a11b3a142d1a97ac3f35805566  ./backups/continued_progress_pre_2026-12-25/authorization.py
+ 4d1ec812edbbc115bcbe9ced1e36a19acec2e796526859ddd4db6c134eb4da59  ./backups/continued_progress_pre_2026-12-25/backtest.py
+@@ -64,8 +66,8 @@ d14a7f6408ff24a19fb34657212691d0a9161abf873ff33b151063dc774e4473  ./core/intelli
+ 514989e60b743627770e7e8bb84ff3681be924db5f610b2097aea3563e61262f  ./core/orchestrator/engine.py
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/risk/__init__.py
+ 992dd546f7d50cc00d0879b8ae1abc2942dcbbc134d395fe0dda2dc2016a3cd9  ./core/risk/manager.py
+-651fcd5f27bf7ef1f1cb6d00e1d9ed12c6c4b83479906015494e2d78abc36357  ./docs/ARCHITECTURE_STATUS.md
+-cb89e4731c774eb72edf05f36fa6197e4eb61df8fe2ed8f7d3e4cb627465117d  ./docs/ROADMAP.md
++5e6353b6e30e931f9c6bd09a9c95174ae2602a3997d002f62319191f5415fb45  ./docs/ARCHITECTURE_STATUS.md
++0db3ed2fd17adbdac9dff6f2283be49529c5d950415f720d13a07f2a97d04e04  ./docs/ROADMAP.md
+ 969db5d0675c5790a3b28f15b63700d614d9d791cc750445e2f5e6318805211f  ./docs/TERMUX_VALIDATION.md
+ d2faa16615852d3f426c5d7e985e70918990eae7197bb3858b464e306130543b  ./investai_brain/README.md
+ 8c97ff8bc7231ba668970e4808ecea955963e5846ad31ade57ab32ea8217ee0a  ./investai_brain/REPORT.md
+@@ -134,14 +136,14 @@ e6f604bab6b1c482e62eef159870f9f3012118e534e04ac52db8ff98baef7591  ./investai_dat
+ 53befb8e62d65da9cb2a51511d9278c1e11f9a09e514594d4154e4db86f8a8d9  ./investai_orchestrator/__init__.py
+ 91647df9d4386e2ac333e46e988fa4670eb47a0f3848499224ce6e9194cba745  ./investai_orchestrator/engine.py
+ 0c2e8f8f29bc8bd6eeabe38ec7c14bb594b962b05504316108838b7f8c9aa5fb  ./investai_orchestrator/tests/test_engine.py
+-f478b2841c6652f28f6cb252d9969a5f00a1f185847331b0b630b92ba867bf8a  ./investai_quant/README.md
++f1c33ddc1d8a7fd703c7edd71ada2e34605ad0b53672bce9bb265b689009207a  ./investai_quant/README.md
+ 5548df12f5aced1b8b671a3bd7c2674108280f8fbe53b790be5c6a6392b975f8  ./investai_quant/REPORT.md
+-8b683eac91fe8ef98013cd539c7e502a675171090d2ba8c8354226e039671669  ./investai_quant/__init__.py
++4ffef54612da6615749a288e1cf5c33c654bd9236d403f5925d92ff50a837a73  ./investai_quant/__init__.py
+ f9a296ab1bc82b7b513cae4e7632d4eeea246aba703483a0167549caf95279ce  ./investai_quant/backtest.py
+ f0199a0f501c154fd140a15dfde1e9d1ca2f6da0aa129ee31511824dc44b1bba  ./investai_quant/bootstrap.py
+ 14451d0a189cfec162cfc3b60e9db7f096eaeacc2e911f44724ec9d0f3653b6e  ./investai_quant/costs.py
+ 5ad0a92aa840014770690579e5ae3cf1505716b315f5705f42e1b56f00f4ec0c  ./investai_quant/indicators.py
+-10e49118bde3bfbc33be460aed6a2113e5be29d7b5419604cc6d94351f8556a5  ./investai_quant/lab.py
++c765d3ad763abdff1c1c3a6336e22020b6ca343863659cd3fc718fb58baaac38  ./investai_quant/lab.py
+ a469498002849f9d88defcc754eff7af91ff3b6c8bf8fd8d7dbd519e3744afb7  ./investai_quant/metrics.py
+ ec814e573e338762baf87615ac4518034627b84c2d0236622ba0907b118a59ae  ./investai_quant/portfolio_backtest.py
+ 3bdaf40ef395af12abd7f98c83d30b5d8ea02330732fd6b287f881d53977ea3d  ./investai_quant/requirements.txt
+@@ -150,19 +152,21 @@ bb4d550656378878359915cae7e5b2992bf4a24e164e1e83225a401c25fe9164  ./investai_qua
+ 1f9cef881dc4dd3e588126cd77a7f72beb1a0b16dda133b3dfb05ec2510423d7  ./investai_quant/tests/test_backtest.py
+ 9ac3eed2420adf75faaf15381f09709ad2436d247177373ec385397d752a7aa3  ./investai_quant/tests/test_bootstrap.py
+ 8d5c3c1cd260c50bc0d5ee1851d9b40ad06fb204fd76e9b4515e9ae243d28bdd  ./investai_quant/tests/test_indicators.py
+-168b0fed6c879f3b7ba47d8d738f66a1cbcb0d51f26e31ac34c3da5f45792bb1  ./investai_quant/tests/test_lab.py
++1184268a1cc07ec16d22418e4c4bc38c4d95c3dcca28e66e405799c149560e3e  ./investai_quant/tests/test_lab.py
+ ecc044e3bd5f0a23a601f63a5685b47e24f9973dc523522276f4c2509a2171eb  ./investai_quant/tests/test_metrics_costs.py
+ 7cc4d6a3f93e0b728909a30e222d5f913a01a0c6eecab4ca5b9e4475f366c50d  ./investai_quant/tests/test_portfolio_backtest.py
+ be64a484f1367f0e65173a6b08ce9ea882e6f36f6800be2a61767c30847f7b45  ./investai_quant/tests/test_strategies.py
+-5b16b8ae3546342be092414341e0b3265ff2aba9aa30f3e7f3c9afe6236fb42a  ./investai_quant/tests/test_walkforward.py
+-043b76f0ce36a367f950d0deebadefc81ff823b59933252ba2866464d4fa1a5e  ./investai_quant/walkforward.py
+-035ccc8102ba74513e7d5d58e7b68740f49d922a526a4bc6399a6b51c52e4a42  ./investai_risk/README.md
++db423f6c67b4db93df73a752bd257246c11fbaf3d2b10641243597282b19f498  ./investai_quant/tests/test_validation.py
++477d2e69d16cb19f3ef89742cad9ad5e1cb202c57faba62509f735771ae2ab45  ./investai_quant/tests/test_walkforward.py
++6d4aa0dec03736ab75980565506085875977121ded40b351d0911fd16ffd3427  ./investai_quant/validation.py
++f47803ee3116f7cd5576193031b3c8ef6af60c78a6edd33ff719cadc6683bc6e  ./investai_quant/walkforward.py
++56a329a9aa783b02141e0479e00b9c70f696195709a3bd8e9af6bd3cd52ff490  ./investai_risk/README.md
+ ab1291a6fda88ebe5221e5c36ad0088301b8e82efd91ee28c4f459887c8d7c9d  ./investai_risk/REPORT.md
+ 721bcfa842fd156287c10e75c8ccc3941a8e34113583c1323b96d32fba0e8300  ./investai_risk/__init__.py
+ 0ba019300b4ad146c3b87ebd3d3d12cfc20421f694ff0d9ec0210501f779821a  ./investai_risk/audit.py
+ 49709951220da484d062333d45f0eb04ca50db87393507e3a66bf387efb8ee54  ./investai_risk/authorization.py
+ cf860f5538291402855f5c7ac8808dc149fba813e148f1054b717ce748aa64c7  ./investai_risk/exposure.py
+-2cd1b5bc838c36af42df545bbfd32d6d554198e84571139837740083b2cfc2d1  ./investai_risk/portfolio.py
++f344e395c411e0755d3ce1140a0e87d0d0e945dfe2c692956e08fbd092a998c5  ./investai_risk/portfolio.py
+ 87151034054a2fd8d869c16f58519f79f379d448604e0a35070ac6d31244148a  ./investai_risk/requirements.txt
+ 611e889a1fd20fa06fe191087df2f3e86fe4fdbb9ccbbcf5662b766939f19865  ./investai_risk/sizing.py
+ 6111f3425938f0e3e4d88e98e96f49e3e7b47054f40ee8966cd6830daae62420  ./investai_risk/stress.py
+@@ -170,19 +174,19 @@ cf860f5538291402855f5c7ac8808dc149fba813e148f1054b717ce748aa64c7  ./investai_ris
+ f849e4664c36c562e24a20dc12ada0cd766dd2eece0ff13149a2dd43441aef02  ./investai_risk/tests/test_audit.py
+ 3cb2ef356c19700d723b2d5b968c5304f1e7306252f3096e951764a296dfd09b  ./investai_risk/tests/test_authorization.py
+ 278d14747aa1482571591886fdb3bee0f5d38a4e18e4d9ba90a88f443d7858e9  ./investai_risk/tests/test_exposure.py
+-57a704c6f8c38570766655c05d99e4a2942a1846bdd52e0f26a511b1a86d4cf4  ./investai_risk/tests/test_portfolio.py
++ac16e6520eacf931e77c19a591bd7f9eec454e4731d14d5d913017fd5772d701  ./investai_risk/tests/test_portfolio.py
+ 4feea331cc7802ed155d09af534b7fbca792fa9b79ce07a1eea09dbcf674586a  ./investai_risk/tests/test_sizing.py
+ 20cc71deaa1f91b6ecea50f6a51c40b419790f658c2ba23ae73f3e2b48be2b90  ./investai_risk/tests/test_stress.py
+ 87624797e42b53bb8bf165d57603b04d4a63f5827e149bc1e6a40ea54c4daf6d  ./main.py
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./markets/__init__.py
+ 297624bb4f99ca28d3cc9ce636569400fd8254c4529e877ab1603b4bb0a68541  ./markets/data_feed.py
+ 8f950a894381f0020d843dd17b27bff8f634c0194f9972ee08023f573e6b58d6  ./markets/live_analysis.py
+-a7b0367dc096a295502c0c9db5f2dc3d1bd650b5650dcb34f969682d1edf5497  ./pyproject.toml
++137b847430050c64821526efae840f6592fb42a47b7c14f769c578d1b15dfafc  ./pyproject.toml
+ 55a6bc96bd28d3c2fa54bb57d3de3b4517ab69ff90db80392c693b89154b604c  ./requirements-dev.txt
+ 7007b811f723870e77870f9107b75d256f34515f993d9d37ee9a93947ee54865  ./scripts/integrate_atr.py
+ 0834c49dc7a6f91200423c7eecbb3a5ace627b38a51cf777e4af93020f712499  ./scripts/run_quality.sh
+ 13ac08e57894a9ed2543b29be9681d33fac4d02bc09715d0e753bff8ae1c1e0e  ./scripts/termux_validate.sh
+-483a12bec785d107ccdf1edf42d6022e3661b0ffc319c48d469d0eb9add8c86b  ./simulation/engine.py
++97c46d4cf3cc7174bdde7c5a73d341df13df2a186e34f7ed9873cc1424ede335  ./simulation/engine.py
+ dbd0df7ed92f3cbedfc8795409111ee7fcdeeb3436c2e3ff56321fc41c463ca4  ./tests/test_analysis_pipeline.py
+ 103cc4f91576adb43480b61c512ae98c670633cca220a183a116ab1164e18189  ./tests/test_atr.py
+ 0381c1dc0866af9292cb9f35e6a8d789b03deeb2ee524954701cecb7d40cbef0  ./tests/test_database_connections.py
+@@ -201,6 +205,7 @@ a516081bea72eef44b550aba0ee91e608426bf8851e95cc391a3af0c98ccacdd  ./tests/test_r
+ 36d3a2355209e6319a1161686a5fc6ebb05125facc5e64f5698ab70cc73dbcb4  ./tests/test_risk_validation.py
+ 52f053d48c45a9ef05183e1d48664b9b787442f0bd21de7da3e72a5b2f1cc9b0  ./tests/test_simulation_daily_pnl.py
+ 8b52639804046b0475431e0ffbea312e777e60f8f916f490e4055dfa4014ce35  ./tests/test_simulation_engine.py
++044ade335f66e994f02482ba2f852aee3ca63f261fbf57ee736b1a21dd0bfb3b  ./tests/test_simulation_portfolio_risk.py
+ 9348560f715d766885122e24dc9ddc15b1016fc98ac8bf6d19e9aca6481fda7a  ./tests/test_simulation_stops.py
+ da2c0babc3ec1184279fb357c704b5c4d0f5f61cbea4e3edd3c983c7d1a7888b  ./tests/test_strategy_lab.py
+ ab6a7dd406a09de207422d3da59446a0bf7a18e9d4f7fd0a78911f36f3b07ea6  ./tests_integration/__init__.py
+@@ -208,4 +213,5 @@ f018764724e618bedecb0a9c05716abe6440c180256f54f93cd8503d9134b06f  ./tests_integr
+ 30a93fb5424f2a6bb3e117611a00a085c1b81272c5aeb4466e743d7f79fd3b81  ./tests_integration/test_dependency_matrix.py
+ 46624ab4931ea0a2b0518afcae712bc0bf7aa472962ca6c6ad44820128b7e255  ./tests_integration/test_full_chain.py
+ 1f4ce931190fa80f9cb7a8e5e958626fd3e467c36a969342b7ce0f7cdb935cae  ./tests_integration/test_ingestion_crash_recovery.py
++bf5ed625957708ff9a2a8cf38c82eeed0220953415426fe43b54a0ab018b86d9  ./tests_integration/test_simulation_close_crash_recovery.py
+ ff119262ac620bc723d1326077c2bfb2403498e057f69e12a4b419974d9c9c2d  ./tests_integration/test_simulation_crash_recovery.py
+diff --git a/PACOTES_MODULARES.md b/PACOTES_MODULARES.md
+index 8d39591..0b7e8be 100644
+--- a/PACOTES_MODULARES.md
++++ b/PACOTES_MODULARES.md
+@@ -1,9 +1,10 @@
+-# INVEST AI — visao consolidada da entrega atual
++# INVEST AI — visão consolidada da entrega atual
+ 
+-- Arquitetura: `investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain` e `investai_orchestrator`, alem do nucleo legado `core/`, `simulation/`, `markets/`.
+-- Estado operacional: `SIMULATION` / advisory-only; nenhuma negociacao real habilitada.
+-- Novidades 0.5.0: orquestracao analitica DATA→QUANT→BRAIN, governanca documental com proveniencia/validade e Strategy Lab persistente com walk-forward e sem promocao automatica.
+-- Quantitativos e ambiente: ver `TEST_RESULTS.txt` e `RELATORIO_ETAPA_0_5.md`.
+-- Limites ainda abertos: integracao transacional de RISK, Termux/Android nativo, purged/nested validation, vies de multiplos testes e modelos de microestrutura.
++- Arquitetura: `investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain` e `investai_orchestrator`, além do núcleo `core/`, `simulation/`, `markets/`.
++- Estado operacional: `SIMULATION` / advisory-only; nenhuma negociação real habilitada.
++- Release local: 0.6.0, derivada da 0.5.0 preservada.
++- Novidades: enforcement opcional e transacional de limites multidimensionais no `SimulationEngine`, política de risco persistida por conta, auditoria somente-leitura e crash recovery de fechamento; Strategy Lab com purge/embargo, nested walk-forward e comparação bootstrap + Holm.
++- Fronteiras: ORCHESTRATOR não autoriza (`NOT_ASSESSED`); política exige migração explícita para alteração; estatística ainda exploratória; Termux/Android nativo continua pendente.
++- Evidências: `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_6.md`, `docs/ARCHITECTURE_STATUS.md` e `docs/ROADMAP.md`.
+ 
+-A copia de trabalho nao contem metadados Git suficientes para declarar commit remoto. O `main` nao foi alterado nem ha merge declarado nesta entrega.
++A base GitHub `main` não foi modificada; não houve commit, push ou merge nesta entrega.
+diff --git a/README.md b/README.md
+index 765d7e4..9a361de 100644
+--- a/README.md
++++ b/README.md
+@@ -41,12 +41,12 @@ automaticamente.
+ ## Strategy Lab
+ 
+ `investai_quant.StrategyLab` registra candidatos allowlisted, gera grades
+-parametricas limitadas e executa walk-forward persistido com hash do dataset
+-e da configuracao. Compara candidatos apenas sob dataset/timeframe/simbolo
+-identicos e classifica resultados como evidencia insuficiente, rejeicao
+-heuristica ou revisao humana. Nao promove estrategias automaticamente.
+-Comparar muitos candidatos no mesmo historico ainda introduz vies de
+-multiplos testes; a etapa de validacao nested/purged permanece aberta.
++parametricas limitadas e persiste experimentos com hashes de dataset e
++protocolo. A versao 0.6.0 adiciona walk-forward com purge/embargo configuraveis,
++selecao nested (candidatos escolhidos apenas no treino interno e avaliados no
++teste externo intocado), circular block bootstrap e correcao de Holm para
++comparacoes multiplas. Os resultados permanecem exploratorios, sensiveis ao
++tamanho da amostra/bloco e nao promovem estrategias automaticamente.
+ 
+ ## Mapa da arquitetura
+ 
+@@ -54,8 +54,8 @@ multiplos testes; a etapa de validacao nested/purged permanece aberta.
+ |---|---|---|
+ | `investai_core/` | Contratos, configuração, SQLite, migrações, logs, relógio e monitoramento | Implementada; testes locais |
+ | `investai_data/` | Providers públicos, CSV histórico, normalização OHLCV, qualidade, cache e ingestão incremental | Implementada; rede depende de disponibilidade externa |
+-| `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT e multiativo, métricas, walk-forward, bootstrap e Strategy Lab persistente | Implementada para pesquisa; Strategy Lab não promove candidatos automaticamente |
+-| `investai_risk/` | Fachada do Risk Gate legado, pré-flight multidimensional, exposição, sizing, auditoria e stress testing | Implementada; não substitui o gate legado nem aplica limites extras automaticamente |
++| `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT e multiativo, walk-forward com purge/embargo, Strategy Lab nested e comparações com Holm | Implementada para pesquisa; inferência estatística exploratória, sem promoção automática |
++| `investai_risk/` | Fachada do Risk Gate legado, pré-flight multidimensional, snapshots, exposição, sizing, auditoria e stress testing | Limites de carteira opcionais aplicados transacionalmente pelo SimulationEngine; gate legado continua obrigatório |
+ | `investai_brain/` | Knowledge base governada, proveniência/validade, RAG com citações, evidências, memória, aprendizagem e advisor | Implementada como inteligência determinística consultiva; sem LLM integrado |
+ | `investai_orchestrator/` | Coordenação analítica DATA → QUANT → BRAIN, isolamento de falhas e eventos por etapa | Implementado; não executa Risk Gate nem emite ordens |
+ | `core/`, `simulation/`, `markets/` | Núcleo legado, motor de simulação e integrações existentes | Preservados e incluídos na suíte de regressão |
+@@ -64,10 +64,11 @@ multiplos testes; a etapa de validacao nested/purged permanece aberta.
+ 
+ 1. A execução financeira real permanece desativada. A configuração recusa modo diferente de `SIMULATION`.
+ 2. O BRAIN produz sugestões, não ordens. O guardrail AST e a matriz de dependências isolam essa camada do motor e do Risk Gate.
+-3. Aberturas simuladas continuam passando pelo Risk Gate HMAC do núcleo legado, com revalidação transacional e nonce de uso único.
+-4. Limites de risco não são alterados por variáveis de ambiente nem por sugestões do BRAIN.
+-5. A camada de dados não inventa candles: registros inválidos são rejeitados com motivo.
+-6. Nenhuma credencial de corretora é necessária ou incluída nesta entrega.
++3. Aberturas simuladas passam pelo Risk Gate HMAC do núcleo legado, com revalidação transacional e nonce de uso único. Quando uma política multidimensional é configurada para a conta, o snapshot de posições e o ativo pendente são avaliados dentro da mesma transação `BEGIN IMMEDIATE` que grava a abertura.
++4. Políticas multidimensionais são persistidas por conta com hash de integridade; reinícios as restauram e divergências são recusadas até migração explícita. A política é opcional para preservar contas legadas; grupos observados sem limite/metadado requerido falham fechados.
++5. Limites de risco não são alterados por variáveis de ambiente nem por sugestões do BRAIN.
++6. A camada de dados não inventa candles: registros inválidos são rejeitados com motivo.
++7. Nenhuma credencial de corretora é necessária ou incluída nesta entrega.
+ 
+ ## Requisitos
+ 
+@@ -140,19 +141,20 @@ A estrutura exata das colunas está documentada em `investai_data/README.md`.
+ 
+ O backtester suporta posições LONG e SHORT com colateral 1:1, execução conservadora de stops por gap e custos parametrizados. Isso **não** representa futuros, margem alavancada, empréstimo de ativos, funding, borrow fees, liquidação, fila de ordens, profundidade de livro ou latência. O modelo deve ser tratado como laboratório de estratégia, não como simulador de corretora.
+ 
+-O walk-forward exige janelas contíguas e sem sobreposição. O block bootstrap permite estimar distribuições empíricas reamostrando retornos em blocos, mas não é previsão e não elimina o risco de mudança de regime. Ambos não substituem validação fora da amostra, análise de sensibilidade e controle de múltiplos testes.
++O walk-forward mantém janelas OOS cronológicas e não sobrepostas; purge/embargo podem abrir lacunas deliberadas para reduzir contaminação entre treino e teste. O nested walk-forward separa seleção interna e teste externo, e comparações aplicam bootstrap circular e Holm. Esses métodos reduzem fontes específicas de viés, mas não equivalem a SPA/Reality Check ou Probability of Backtest Overfitting, nem substituem validação em outros mercados/regimes e revisão independente.
+ 
+ ## Limitações conhecidas e trabalho futuro
+ 
+ - Sem integração LLM (local ou nuvem); o BRAIN usa regras determinísticas e RAG extrativo com citações.
+-- O ORCHESTRATOR ainda não executa preflight RISK: registra explicitamente `NOT_ASSESSED`; a integração transacional dos limites multidimensionais segue pendente.
+-- O Strategy Lab usa walk-forward clássico e gates heurísticos; ainda faltam nested/purged CV, controle formal de múltiplos testes e validação independente antes de qualquer promoção humana.
++- O ORCHESTRATOR continua sem autoridade para autorizar operações e registra `NOT_ASSESSED`; a avaliação final de limites ocorre no SimulationEngine, na fronteira transacional de abertura. Uma avaliação consultiva no orquestrador ainda exigirá contrato de snapshot e política versionada, sem substituir a barreira final.
++- O Strategy Lab possui nested walk-forward, purge/embargo e ajuste Holm exploratório; ainda faltam SPA/Reality Check, Probability of Backtest Overfitting, testes cross-market independentes e análise robusta de data snooping.
++- A política multidimensional do RISK é opcional por conta; não há ferramenta automatizada de migração de política. A alteração exige procedimento operacional explícito.
+ - Sem execução por corretora, paper trading conectado ou gestão de ordens reais.
+ - Sem derivativos completos: funding, margem, liquidação, contratos, opções e futuros não são modelados.
+ - Providers REST dependem de rede, disponibilidade e mudanças de API; ainda exigem testes contratuais periódicos contra os serviços externos.
+ - Stress testing implementado é linear de primeira ordem; ainda faltam cenários com volatilidade/correlação dinâmicas, fatores, liquidez, funding e convexidade.
+ - Sem otimização de carteira robusta multiobjetivo, atribuição de risco por fator ou otimização com restrições realistas.
+-- O motor legado agora só permite apertar stops existentes; ainda exige teste de persistência/crash e execução concorrente no Android.
++- A auditoria `SimulationEngine.audit_state()` detecta divergências, mas é somente-leitura: não corrige dados automaticamente nem substitui reconciliação operacional independente.
+ - Validação nativa no Termux/Android ainda precisa ser executada no dispositivo de destino.
+ 
+ Consulte `docs/ARCHITECTURE_STATUS.md`, `docs/ROADMAP.md` e `docs/TERMUX_VALIDATION.md` para o estado e os próximos marcos.
+diff --git a/RELATORIO_ETAPA_0_6.md b/RELATORIO_ETAPA_0_6.md
+new file mode 100644
+index 0000000..dceee0e
+--- /dev/null
++++ b/RELATORIO_ETAPA_0_6.md
+@@ -0,0 +1,98 @@
++# Relatório técnico — INVEST AI 0.6.0
++
++**Data de consolidação:** 25/12/2026  
++**Base:** INVEST AI 0.5.0, preservada sem alterações  
++**Modo operacional:** SIMULATION / advisory-only  
++**Ambiente testado:** Linux x86_64, Python 3.13.5, SQLite 3.46.1, pytest 9.0.2
++
++## 1. Objetivo do incremento
++
++Fechar as lacunas declaradas na entrega 0.5.0: enforcement transacional dos limites multidimensionais de carteira no motor simulado, reconciliação/crash recovery do fechamento e validação quantitativa mais rigorosa no Strategy Lab. Não foi habilitada execução financeira real e não foi alterado o GitHub.
++
++## 2. RISK — integração transacional
++
++### Implementação
++
++- `PortfolioRiskManager.check_snapshot()` avalia uma fotografia de posições e patrimônio fornecida pelo chamador, sem abrir conexão própria ou consultar estado mutável.
++- `SimulationEngine` aceita `portfolio_limits` e `portfolio_metadata_by_symbol` opcionais.
++- Quando configurada, a política é persistida por conta em `sim_portfolio_risk_policy`, com JSON canônico e hash SHA-256.
++- Na abertura, depois de adquirir `BEGIN IMMEDIATE`, o motor lê as posições abertas, calcula patrimônio/exposição, inclui a posição pendente e executa `check_snapshot()` na mesma transação que consome a autorização e grava caixa/posição/evento.
++- Uma violação é convertida em `RiskAuthorizationError`; a transação reverte nonce, caixa, posição e evento.
++- Ao reiniciar, a política é restaurada. Hash inválido ou configuração fornecida divergente causa erro explícito; não há alteração silenciosa da política.
++- Metadados exigidos ou limites ausentes para grupos observados falham fechados.
++- `audit_state()` verifica `PRAGMA integrity_check`, `foreign_key_check`, conciliação de caixa, notional reservado, eventos OPEN/CLOSE e uso de autorizações. O método não modifica nem corrige o banco.
++
++### Limites ainda existentes
++
++- A proteção multidimensional é opcional por conta para preservar contas legadas. Contas sem política mantêm o Risk Gate HMAC e os limites legados, mas não recebem automaticamente limites por classe/setor/moeda/fator.
++- A alteração de política existente é recusada até migração explícita. Não foi incluído migrador automatizado/versionado nesta etapa.
++- `audit_state()` é uma ferramenta de detecção; não reconstrói nem corrige estado inconsistente.
++- O ORCHESTRATOR ainda não pede autorização ao RISK; continua informando `NOT_ASSESSED`. A decisão final de abertura permanece no `SimulationEngine`.
++
++## 3. Crash recovery e integridade
++
++Foram adicionados testes subprocesso com encerramento abrupto (`os._exit`) em dois pontos do fechamento simulado:
++
++1. depois da atualização do caixa e antes do término da transação;
++2. depois da mudança da posição para CLOSED e antes do registro final do evento.
++
++Em ambos os casos, após reiniciar, o caixa e a posição retornam ao estado anterior, somente o evento OPEN permanece, `PRAGMA integrity_check` responde `ok` e `audit_state()` não encontra divergências. Os testes anteriores de crash na abertura, ingestão e migrations continuam na suíte.
++
++## 4. QUANT — Strategy Lab
++
++### Purge e embargo
++
++- `WFConfig` agora aceita `purge_bars` e `embargo_bars`, ambos inteiros não negativos.
++- Purge remove barras finais do segmento de treino.
++- Embargo cria intervalo entre o fim nominal do treino e o início do teste.
++- Os valores e as janelas resultantes entram nos hashes/relatórios. O padrão zero preserva compatibilidade com os experimentos antigos.
++
++### Nested walk-forward
++
++`StrategyLab.evaluate_nested()` exige ao menos dois candidatos allowlisted previamente registrados. Para cada janela externa, candidatos são avaliados no segmento de treino externo com walk-forward interno; o selecionado é então medido uma vez no teste externo intocado. Relatórios ficam persistidos em SQLite e nenhum candidato é promovido.
++
++A lista de candidatos deve ser pré-registrada e permanecer fixa. O resultado depende do dataset, custos, folds e protocolo definidos.
++
++### Comparação múltipla
++
++`StrategyLab.compare_experiments()` restringe comparações a experimentos da mesma coorte: dataset, protocolo, símbolo, timeframe e quantidade de janelas OOS compatíveis. Calcula p-values exploratórios por circular block bootstrap e aplica correção step-down de Holm. O mínimo padrão é oito janelas OOS; amostras menores retornam `INSUFFICIENT_EVIDENCE`. Os resultados são persistidos e não há vencedor automático.
++
++### Limites estatísticos
++
++Circular block bootstrap + Holm não equivalem a White SPA/Reality Check ou Probability of Backtest Overfitting. A inferência é sensível à amostra, dependência serial e escolha de `block_size`; não elimina data snooping, seleção adaptativa, mudanças de regime ou necessidade de validação cross-market independente. Os indicadores permanecem ferramentas de pesquisa, não prova de edge.
++
++## 5. Testes e qualidade
++
++A execução final de `bash scripts/run_quality.sh --coverage` reportou:
++
++- 727 testes aprovados;
++- 1.032 subtestes aprovados;
++- `compileall` aprovado;
++- 90,5% de cobertura total nos seis pacotes modulares (`investai_core`, `investai_data`, `investai_quant`, `investai_risk`, `investai_brain`, `investai_orchestrator`);
++- 4.582 instruções e 1.666 ramificações medidas.
++
++Uma execução separada de `python -m pytest -q` também passou com 727 testes e 1.032 subtestes, sem sumário de warnings.
++
++Na execução do validador local `bash scripts/termux_validate.sh`, a suíte passou com 727 testes e 1.032 subtestes, mas houve três `ResourceWarning` intermitentes sobre conexões SQLite associados ao teste `test_verified_backup_and_restore`; o teste isolado passou, assim como a suíte normal separada. Esses avisos não foram ocultados e devem ser observados em novas execuções. A validação foi executada em Linux (`PREFIX` não detectado), portanto não é teste nativo em Termux/Android.
++
++## 6. Verificação do artefato
++
++Verificações reproduzidas no empacotamento:
++
++- `unzip -t INVEST_AI_0_6_0_2026-12-25.zip`: nenhum erro em dados comprimidos.
++- ZIP extraído em diretório limpo: `compileall` aprovado, manifesto com 217 arquivos verificado e suíte repetida com 727 testes + 1.032 subtestes aprovados.
++- `PATCH_0_6_0.diff`: `patch --dry-run -p1` aprovado e patch aplicado integralmente em cópia limpa da 0.5.0.
++- Árvore atualizada pelo patch: manifesto de 217 arquivos verificado e suíte repetida com 727 testes + 1.032 subtestes aprovados.
++- O manifesto exclui a si próprio e o patch para evitar autorreferência; o ZIP é entregue separadamente.
++
++## 7. Segurança e operação
++
++- Nenhum broker, credencial de corretora ou envio de ordem real foi habilitado.
++- `execution=DISABLED`; o BRAIN e o ORCHESTRATOR permanecem consultivos.
++- O Risk Gate HMAC legado segue obrigatório.
++- A base 0.5.0 original foi preservada.
++- Nenhum commit, push ou merge foi realizado no GitHub.
++
++## 8. Próxima etapa recomendada
++
++O próximo incremento deve fechar o contrato `ORCHESTRATOR ↔ RISK` de forma consultiva e versionada: snapshot explícito, status `ASSESSED / BLOCKED / NOT_ASSESSED`, hash da política e motivos auditáveis. O resultado do ORCHESTRATOR não deve criar autorização assinada nem permitir abertura; `SimulationEngine` continua sendo a barreira transacional final. Em paralelo, avançar os testes Termux nativos e ampliar validação estatística para SPA/Reality Check/PBO.
+diff --git a/TEST_RESULTS.txt b/TEST_RESULTS.txt
+index 5891ba8..c093749 100644
+--- a/TEST_RESULTS.txt
++++ b/TEST_RESULTS.txt
+@@ -1,67 +1,61 @@
+-INVEST AI — VALIDACAO CONSOLIDADA 0.5.0
++INVEST AI — VALIDACAO CONSOLIDADA 0.6.0
+ Data: 2026-12-25
+ Ambiente: Linux x86_64 | Python 3.13.5 | SQLite 3.46.1 | pytest 9.0.2 | coverage.py 7.13.3
+ 
+-SUITE COMPLETA FINAL
++SUITE COMPLETA FINAL — COBERTURA
+ Comando: bash scripts/run_quality.sh --coverage
+-Resultado: 705 passed, 1012 subtests passed
+-Tempo registrado: 15.94s
++Resultado: 727 passed, 1032 subtests passed
++Tempo registrado: 17.57s
+ Compilacao compileall: aprovada.
+-ResourceWarning: nenhum registrado.
++Cobertura total: 90.5% nos seis pacotes modulares.
++Instrucoes: 4582 | nao cobertas: 338.
++Ramificacoes: 1666 | parcialmente cobertas: 243.
++A cobertura nao inclui os modulos legados core/, simulation/ e markets/ como conjunto integral.
+ 
+-COBERTURA
+-Comando: bash scripts/run_quality.sh --coverage
+-Pacotes medidos: investai_core, investai_data, investai_quant, investai_risk, investai_brain, investai_orchestrator.
+-Instrucoes medidas: 4.292 | nao cobertas: 300.
+-Ramificacoes medidas: 1.542 | parcialmente cobertas: 211.
+-Cobertura total reportada: 91.0%.
+-14 arquivos foram omitidos da tabela por cobertura completa (skip_covered).
+-A cobertura nao inclui o nucleo legado core/, simulation/ e markets/.
+-
+-TESTES FOCALIZADOS DAS TRES CAMADAS
+-Comando: pytest -q investai_quant/tests/test_lab.py investai_orchestrator/tests/test_engine.py investai_brain/tests/test_knowledge_rag.py
+-Resultado: 62 passed, 42 subtests passed em 1.69s.
++SUITE NORMAL INDEPENDENTE
++Comando: python -m pytest -q
++Resultado: 727 passed, 1032 subtests passed em 14.66s.
++Sem sumario de warnings nesta execucao.
+ 
+-VALIDADOR DE AMBIENTE TERMUX
++VALIDADOR LOCAL DE AMBIENTE
+ Comando: bash scripts/termux_validate.sh
+-Resultado: 705 testes + 1012 subtestes aprovados; compileall aprovado.
++Resultado: compilacao aprovada; 727 testes e 1032 subtestes aprovados.
+ Ambiente detectado: Linux x86_64, Python 3.13.5, SQLite 3.46.1.
+-Termux PREFIX: nao detectado.
+-Interpretacao: o script passou no host Linux. Isto NAO e uma execucao nativa no Android/Termux.
+-
+-VERIFICACAO DO PACOTE LIMPO
+-- `unzip -t INVEST_AI_0_5_0_2026-12-25.zip`: sem erros em dados comprimidos.
+-- ZIP extraido em diretorio limpo: compileall aprovado; 705 passed, 1012 subtests passed em 11.59s.
+-- Manifesto SHA-256: 211 entradas verificadas na arvore extraida.
+-
+-VERIFICACAO DO PATCH INCREMENTAL
+-- `PATCH_0_5_0.diff` aplicado integralmente sobre copia limpa da base 0.4.0.
+-- Manifesto SHA-256: 211 entradas verificadas apos aplicacao.
+-- Suite na arvore atualizada pelo patch: 705 passed, 1012 subtests passed em 13.02s.
+-- O teste de aplicacao foi local; nenhum commit ou push GitHub foi realizado.
+-
+-ORCHESTRATOR
+-- Teste integrado DATA -> QUANT -> BRAIN com provider sintetico e RAG/Advisor.
+-- Isolamento de falha de ativo, estrategia, RAG e Advisor.
+-- Validacao de simbolo/timeframe, cronologia, duplicatas e tipo de barra.
+-- Checagem AST para impedir dependencias/chamadas do caminho de execucao.
+-- Risk Gate explicitamente nao chamado; `risk_status=NOT_ASSESSED`; `execution=DISABLED`.
+-
+-KNOWLEDGE
+-- Hash SHA-256, metadados, validade temporal, ciclo CURRENT/SUPERSEDED/RETRACTED.
+-- Deduplicacao idempotente/concorrente e backfill de schema anterior.
+-- Busca com filtros de status/validade e RAG com metadados de proveniencia.
+-- Trust tier permanece editorial; nao equivale a verificacao independente.
++PREFIX: nao detectado.
++Foram observados tres ResourceWarning intermitentes de conexoes SQLite no teste test_verified_backup_and_restore; execucao isolada do teste passou, assim como a suite normal independente. Os avisos permanecem documentados, nao foram suprimidos.
++Interpretacao: validacao do script em host Linux; NAO e validacao nativa no Android/Termux.
++
++RISK TRANSACIONAL
++- Limites de PortfolioLimits avaliados dentro do BEGIN IMMEDIATE da abertura simulada.
++- A mesma transacao contém consumo de nonce, leitura de snapshot e escrita de caixa/posição/evento.
++- Violação reverte a transação completa.
++- Política por conta persistida com JSON canônico e SHA-256; reinício restaura e configuração divergente é recusada.
++- Metadados ou limites requeridos ausentes falham fechados.
++- audit_state() verifica SQLite, foreign keys, caixa, reservas, eventos e uso de autorizações sem mutação.
++- A política multidimensional é opcional para contas legadas; não existe migrador automático.
++
++CRASH / RESTART
++- Testes existentes de migrations, ingestão e abertura permanecem.
++- Dois novos testes subprocess de crash durante fechamento (após atualização do caixa e após alteração do status da posição) verificam rollback, integrity_check e audit_state.
+ 
+ STRATEGY LAB
+-- Candidatos built-in allowlisted, validacao de parametros e grade limitada.
+-- Hash de dataset, configuracao e protocolo; experimentos walk-forward persistidos.
+-- Idempotencia concorrente e comparacao apenas com dataset/protocolo compativeis.
+-- Nenhuma promocao automatica; nenhum envio de ordens.
++- WFConfig adiciona purge_bars e embargo_bars com validação e hashes de protocolo.
++- evaluate_nested() seleciona no treino interno e mede no teste externo intocado; candidatos permanecem RESEARCH_ONLY.
++- compare_experiments() exige coorte compatível, circular block bootstrap, Holm e mínimo padrão de oito janelas.
++- Nenhum vencedor ou promoção automática.
++- Limitações estatísticas: exploratório; não substitui SPA/Reality Check, PBO nem validação cross-market/regime.
++
++PACOTE LIMPO E PATCH INCREMENTAL
++- `unzip -t INVEST_AI_0_6_0_2026-12-25.zip`: sem erros em dados comprimidos.
++- ZIP extraido em diretorio limpo: compileall aprovado; 217 hashes do manifesto verificados; 727 testes e 1032 subtestes aprovados.
++- `PATCH_0_6_0.diff`: dry-run e aplicacao aprovados sobre copia limpa da base 0.5.0.
++- Arvore atualizada pelo patch: manifesto de 217 hashes verificado; 727 testes e 1032 subtestes aprovados.
++- Manifesto exclui o proprio arquivo e o patch para evitar autorreferencia.
+ 
+ LIMITACOES DE VALIDACAO
+-- Provider sintetico na integracao; nenhuma cotacao ao vivo certificada.
+-- Sem teste nativo em Termux/Android nesta sessao.
+-- RISK multidimensional ainda preflight/read-only; integracao transacional pendente.
+-- Sem nested/purged CV ou correcao formal de multiplos testes no Strategy Lab.
+-- Sem push, commit ou merge no GitHub.
++- Sem execução nativa em Termux/Android nesta sessão.
++- Sem cotação ao vivo certificada ou teste contratual com broker.
++- ORCHESTRATOR continua sem autoridade de risco; declara NOT_ASSESSED.
++- Política multidimensional opcional; migração de política ainda manual.
++- Sem execução financeira real; execução permanece desativada.
++- Nenhum commit, push ou merge GitHub realizado.
+diff --git a/docs/ARCHITECTURE_STATUS.md b/docs/ARCHITECTURE_STATUS.md
+index e76f27f..f13b4d3 100644
+--- a/docs/ARCHITECTURE_STATUS.md
++++ b/docs/ARCHITECTURE_STATUS.md
+@@ -1,37 +1,39 @@
+-# Estado da arquitetura — 25/12/2026 | release local 0.5.0
++# Estado da arquitetura — 25/12/2026 | release local 0.6.0
+ 
+ ## Base avaliada
+ 
+-A entrega e uma copia local da base 0.4.0, com os novos pacotes e alteracoes 0.5.0. Nenhuma alteracao foi enviada ou mesclada no GitHub; o `main` permanece intacto. O ambiente desta validacao e Linux x86_64, nao Termux/Android.
++A release 0.6.0 é uma cópia de trabalho derivada da base 0.5.0. A base 0.5.0 foi preservada separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
+ 
+-A suite final da copia 0.5.0 passou com 705 testes e 1.012 subtestes; compileall aprovado e 91,0% de cobertura nos seis pacotes modulares (4.292 instrucoes / 1.542 ramificacoes). O validador Termux tambem passou no host Linux, mas `PREFIX` nao foi detectado; nao houve teste nativo Android.
++A suíte e os números finais de cobertura estão registrados em `TEST_RESULTS.txt` e `RELATORIO_ETAPA_0_6.md`. A release exige confirmação em extração limpa e aplicação do patch incremental sobre a 0.5.0 antes de ser considerada empacotada.
+ 
+ ## Camadas e capacidade
+ 
+-| Area | Capacidade presente | Fronteira / lacuna ainda aberta |
++| Área | Capacidade presente | Fronteira / lacuna ainda aberta |
+ |---|---|---|
+-| CORE | Configuracao SIMULATION-only, contratos, SQLite, WAL, migrations com checksum, backup/restauracao verificados, logs, relogio e health registry | Teste nativo Android, reconciliacao apos crash e politica externa de retencao |
+-| DATA | REST publico KuCoin/Binance, CSV local, fonte sintetica explicitamente marcada, OHLCV rigoroso, gap/dedup/qualidade, cache e ingestao incremental com checkpoint transacional/retry | Sem WebSocket, cursor historico universal, rate-limit distribuido, calendarios, corporate actions ou reconciliacao multi-provider |
+-| QUANT | Indicadores, estrategias built-in, backtest LONG/SHORT simplificado e multiativo, custos, metricas, walk-forward, bootstrap e Strategy Lab persistente (candidatos, grids, dataset/config hash, experimentos OOS, comparacao) | Sem nested/purged CV, ajuste por multiplos testes, microestrutura, funding/borrow, rebalanceamento por pesos-alvo ou validacao independente de candidato |
+-| RISK | Risk Gate legado endurecido, autorizacao HMAC, sizing, exposicao, limites consultivos por classe/setor/moeda/fator, auditoria e stress | Limites multidimensionais continuam pre-flight read-only; nao estao integrados atomicamente no SimulationEngine; falta stress de liquidez/contraparte |
+-| BRAIN | KB com hash/procedencia, trust tier editorial, validade temporal e lifecycle, TF-IDF, RAG citavel, evidence ledger, aprendizado, memoria, registry e advisor | Trust tier nao e verificado automaticamente; sem LLM/embeddings; sem pesquisa web automatizada; nao autoriza nem decide execucao |
+-| ORCHESTRATOR | Novo pipeline DATA→QUANT→BRAIN com validacao de barras, isolamento de falhas por ativo/estrategia, eventos estruturados e relatorio serializavel | `RISK_PRECHECK=NOT_RUN`; nao faz autorizacao nem abertura simulada; execucao desativada |
+-| LEGADO | `core/`, `simulation/`, `markets/` preservados; testes de regressao e Risk Gate | Ainda requer validacao Termux e teste de crash em fechamento/reconciliacao de estado |
++| CORE | Configuração SIMULATION-only, contratos, SQLite, WAL, migrations com checksum, backup/restauração, logs, relógio e health registry | Teste nativo Android, retenção externa, restauração operacional periódica |
++| DATA | REST público, CSV local, fonte sintética explicitamente marcada, OHLCV rigoroso, gap/dedup/qualidade, cache e ingestão incremental com checkpoint/retry | Sem WebSocket, cursor histórico universal, rate-limit distribuído, calendários, corporate actions ou reconciliação multi-provider |
++| QUANT | Indicadores, estratégias built-in, backtest LONG/SHORT simplificado e multiativo, custos, métricas, walk-forward com purge/embargo, nested Strategy Lab, circular bootstrap e Holm | Estatística comparativa exploratória; sem SPA/Reality Check, PBO, microestrutura, funding/borrow, rebalanceamento por pesos-alvo ou validação independente cross-market |
++| RISK | Risk Gate legado HMAC, limites multidimensionais por ativo/classe/setor/moeda/fator, snapshot evaluator e política persistida por conta | Política multidimensional é opcional; mudança exige migração explícita ainda manual; falta stress de liquidez/contraparte |
++| BRAIN | KB com hash/procedência, trust tier editorial, validade temporal e lifecycle, TF-IDF, RAG citável, evidence ledger, aprendizado, memória, registry e advisor | Trust tier não é verificado automaticamente; sem LLM/embeddings; não autoriza nem decide execução |
++| ORCHESTRATOR | Pipeline DATA→QUANT→BRAIN com validação de barras, isolamento de falhas, eventos estruturados e relatório serializável | Não autoriza operações; mantém `NOT_ASSESSED`; não substitui o Risk Gate nem abre posições |
++| SIMULATION | Risk Gate HMAC obrigatório; enforcement opcional dos limites multidimensionais na transação de abertura; política/hash por conta; auditoria de estado | Sem execução real; auditoria é somente-leitura; necessita validação nativa Android e ensaios operacionais prolongados |
++| LEGADO | `core/`, `simulation/`, `markets/` preservados; regressão e testes de crash em abertura/fechamento | Ainda requer validação Termux e expansão de testes adversariais/concor­rentes |
+ 
+-## Entregas 0.5.0
++## Entregas 0.6.0
+ 
+-- ORCHESTRATOR: pipeline isolado por ativo, validacao de simbolo/timeframe/cronologia e capturas de erro por etapa; `execution=DISABLED`, `financial_orders_sent=False`.
+-- KNOWLEDGE: SHA-256 do texto original, deduplicacao atomica opcional, metadados de origem/validade, ciclo CURRENT/SUPERSEDED/RETRACTED, backfill dos bancos anteriores e citacoes RAG com hash/procedencia.
+-- STRATEGY LAB: factories allowlisted, validacao de parametros, grade com limite de cardinalidade, walk-forward, hashes, experimentos persistidos, idempotencia e comparacao de resultados apenas no mesmo dataset.
+-- Gates do laboratorio nunca promovem automaticamente: candidato continua `RESEARCH_ONLY`; resultado mais favoravel e `REVIEW_REQUIRED`, sujeito a revisao externa e vies de multiplos testes.
++- RISK transacional: `SimulationEngine` avalia snapshot de posições abertas e posição pendente dentro da mesma transação `BEGIN IMMEDIATE` usada para gravar nonce, caixa, posição e evento. Uma violação aborta a transação completa.
++- Política: limites e metadados são persistidos por conta com SHA-256. Reinício restaura a configuração; configuração divergente ou hash inválido causa erro. A política é opcional para compatibilidade com contas legadas e sua migração ainda é manual.
++- Reconciliação: `audit_state()` verifica integridade SQLite, chaves estrangeiras, caixa, notional reservado, eventos OPEN/CLOSE e uso de autorizações sem alterar o banco.
++- Crash recovery: testes em subprocesso encerram abruptamente o processo durante fechamento após atualização de caixa e após mudança de status da posição; ambos verificam rollback integral.
++- QUANT: `WFConfig` adiciona purge/embargo com hashes; `evaluate_nested()` seleciona apenas no treino interno e mede no teste externo intocado; `compare_experiments()` usa circular block bootstrap e correção de Holm com coorte compatível e mínimo configurável de janelas.
+ 
+-## Seguranca e limites
++## Segurança e limites
+ 
+ - Modo permanece SIMULATION/advisory-only; nenhuma credencial de corretora ou ordem real.
+-- O ORCHESTRATOR nao chama o Risk Gate. O campo `NOT_ASSESSED` e intencional e impede interpretar um sinal como aprovado.
+-- Os metadados de confianca documental sao declaracoes editoriais, nao prova de autoridade.
+-- O Strategy Lab nao e otimizador autonomo e nao controla totalmente data snooping/multiple testing.
+-- A coleta com provider sintetico e explicitamente simulada; nao deve ser confundida com cotacao real.
+-- A validacao Linux nao prova compatibilidade de runtime com Termux/Android.
++- O ORCHESTRATOR não chama o Risk Gate e não autoriza: `NOT_ASSESSED` é intencional. A barreira transacional final está no `SimulationEngine`.
++- A política multidimensional deve ser explicitamente configurada por conta. Uma alteração posterior exige procedimento de migração; não há comando de migração automática.
++- Metadados de confiança documental são declarações editoriais, não prova de autoridade.
++- Circular block bootstrap + Holm e nested walk-forward são controles de pesquisa; não substituem SPA/Reality Check, PBO, independência entre mercados/regimes ou revisão estatística externa.
++- Provider sintético não equivale a cotação real; Linux não prova compatibilidade runtime com Termux/Android.
+ 
+-Consulte `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_5.md` e `docs/ROADMAP.md` para evidencias e lacunas.
++Consulte `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_6.md` e `docs/ROADMAP.md` para evidências e lacunas.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 9916ae4..27b0c84 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -1,15 +1,16 @@
+ # Roadmap técnico
+ 
+-O roadmap amplia a plataforma por evidência e prioridade de risco. Não significa que todos os itens já estejam implementados.
++O roadmap amplia a plataforma por evidência e prioridade de risco. Os itens marcados `[x]` foram implementados e testados na versão local indicada; não significam certificação de mercado ou validação operacional no Android.
+ 
+ ## P0 — Integridade da base e operação local
+ 
+ - Manter suíte integral e cobertura como bloqueadores obrigatórios de cada consolidação; ampliar cobertura especialmente nos adaptadores externos e nos caminhos de falha.
+-- Executar em Termux/Android; registrar versão do Python, SQLite, arquitetura e resultados.
+-- Política operacional de backup fora do dispositivo, retenção, criptografia em repouso e ensaio de restauração após crash (snapshot SQLite local já implementado).
++- [ ] Executar em Termux/Android; registrar versão do Python, SQLite, arquitetura e resultados no dispositivo de destino.
++- Política operacional de backup fora do dispositivo, retenção, criptografia em repouso e ensaio periódico de restauração.
+ - [x] Testes de crash/restart durante migração SQLite e ingestão DATA (rollback atômico verificado).
+ - [x] Teste de crash/restart durante abertura simulada após insert da posição: nonce, caixa, posição e evento revertem juntos.
+-- [ ] Teste de crash/restart durante fechamento de posição e reconciliação geral do estado legado.
++- [x] Testes de crash/restart durante fechamento simulado, após atualização do caixa e após alteração de status da posição; rollback integral verificado.
++- [x] `SimulationEngine.audit_state()` somente-leitura para integridade SQLite, foreign keys, reconciliação de caixa, reserva de posições, eventos e uso de autorizações.
+ - [x] Fuzz determinístico inicial de 750 linhas OHLCV com tipos/valores adversariais.
+ - [ ] Ampliar fuzzing para CSV, autorizações HMAC, serialização e stress concorrente prolongado.
+ 
+@@ -24,28 +25,32 @@ O roadmap amplia a plataforma por evidência e prioridade de risco. Não signifi
+ 
+ ## P2 — Quant e pesquisa quantitativa
+ 
+-- [x] Strategy Lab inicial com candidatos built-in allowlisted, validacao de parametros, grades limitadas, walk-forward persistido, hash de dataset/configuracao e comparacao condicionada a dataset identico.
+-- [ ] Nested/purged/embargoed CV e controle formal de multiplo teste/data snooping antes de qualquer selecao de estrategia.
+-
++- [x] Strategy Lab com candidatos built-in allowlisted, validação de parâmetros, grades limitadas, walk-forward persistido e hashes de dataset/configuração/protocolo.
++- [x] Walk-forward com `purge_bars` e `embargo_bars`, mantendo janelas OOS cronológicas e não sobrepostas.
++- [x] Nested walk-forward: seleção interna no treino externo e avaliação no teste externo intocado; nenhum candidato é promovido automaticamente.
++- [x] Comparação exploratória com circular block bootstrap e correção de Holm; coorte exige dataset/protocolo/símbolo/timeframe/janelas compatíveis e amostra mínima.
++- [ ] White SPA/Reality Check, Probability of Backtest Overfitting, controles adicionais de data snooping e validação cross-market/regime independente.
+ - [x] Backtest multiativo experimental com caixa compartilhado, exposição concorrente, limites por posição, teto de exposição bruta agregada, SHORT 1:1 e custos uniformes.
+ - [ ] Rebalanceamento por pesos-alvo, custos por classe/venue, conversão FX, funding/borrow e calendário de sessão.
+ - Modelos de execução por classe de ativo; spread, profundidade, impacto, borrow, funding e taxas específicas.
+-- Otimização walk-forward nested, purged/embargoed CV quando aplicável e análise de múltiplos testes.
+-- Ampliar block bootstrap para comparação de estratégias, regime detection, dependência temporal longa, sensibilidade de parâmetros e estabilidade temporal.
+ - Atribuição de retorno/risco, benchmark, beta, tracking error, VaR/CVaR com hipóteses explícitas.
+ - Comparação de estratégias com custos e baselines simples, sem promover estratégia por retorno bruto isolado.
+ 
+ ## P3 — Risco de carteira
+ 
+ - Ampliar stress tests por símbolo para cenários históricos/hipotéticos com correlação em crise, gaps, liquidez, fatores e convexidade.
+-- [x] Limites consultivos/pre-flight por classe de ativo, setor, moeda e fator com metadados explícitos.
+-- [ ] Enforcement transacional no motor; limites por liquidez, concentração cross-account e risco de contraparte.
++- [x] Limites por classe de ativo, setor, moeda e fator com metadados explícitos e falha fechada.
++- [x] Enforcement multidimensional opcional dentro da transação `BEGIN IMMEDIATE` de abertura do `SimulationEngine`, preservando o Risk Gate HMAC legado.
++- [x] Persistência por conta da política e metadados com SHA-256; restauração no reinício e bloqueio de divergência de configuração.
++- [ ] Ferramenta explícita e auditada de migração/versionamento de política de risco.
++- [ ] Limites por liquidez, concentração cross-account e risco de contraparte.
+ - Cenários de liquidez/saída, risco de contraparte e risco de modelo.
+ - Políticas de sizing limitadas por risco, liquidez, confiança de dados e drawdown.
+ - Relatórios de risco independentes do módulo de estratégia.
+ 
+ ## P4 — Inteligência, evidência e automação segura
+ 
++- [ ] Contrato versionado para o ORCHESTRATOR solicitar avaliação consultiva RISK; manter `NOT_ASSESSED` até avaliação válida, sem substituir a barreira transacional do SimulationEngine.
+ - Provider de LLM plugável e opcional, com citação obrigatória, controle de prompt injection e sem acesso a execução.
+ - Embeddings locais/opcionais com avaliação de recuperação e fallback determinístico.
+ - Pesquisa automatizada de papers/datasets, versionamento de hipóteses e reprodução de resultados.
+diff --git a/investai_quant/README.md b/investai_quant/README.md
+index 7236d15..33ed4fe 100644
+--- a/investai_quant/README.md
++++ b/investai_quant/README.md
+@@ -10,7 +10,8 @@ Camada quantitativa do INVEST AI. Estratégias produzem sinais; este pacote não
+ | `strategies.py` | Cruzamento de médias, reversão RSI e breakout; SHORT é opção explícita e desativada por padrão |
+ | `backtest.py` | Backtest determinístico LONG/SHORT, stop intrabar conservador, gaps, custos e mark-to-market |
+ | `metrics.py` | Sharpe, Sortino, drawdown, CAGR, profit factor, win rate e expectancy com validação numérica |
+-| `walkforward.py` | Janelas contíguas sem lacunas ou sobreposição, com treino anterior ao teste |
++| `walkforward.py` | Janelas cronológicas OOS não sobrepostas, com purge/embargo configuráveis e hashes do protocolo |
++| `validation.py` | Circular block bootstrap exploratório e ajuste de Holm para controle do erro familiar |
+ | `bootstrap.py` | Block bootstrap histórico reproduzível, distribuição terminal, VaR/CVaR empíricos e drawdown |
+ | `costs.py` | Taxas e slippage com premissas explícitas |
+ 
+@@ -81,4 +82,10 @@ experiment = lab.evaluate(candidate.id, bars, WFConfig(train_bars=500, test_bars
+ print(experiment.to_dict())
+ ```
+ 
+-Status `REVIEW_REQUIRED` nao e promocao nem prova de edge; candidatos permanecem `RESEARCH_ONLY`. Comparacoes exigem simbolo/timeframe/dataset identicos, mas a escolha entre muitos candidatos ainda pode sofrer vies de multiplos testes. Nao ha nested/purged CV, otimizacao automatica, paper trading ou execucao.
++`WFConfig` aceita `purge_bars` e `embargo_bars`; ambos entram no hash do protocolo e no relatorio de cada janela. Purge remove barras do fim do treino; embargo cria intervalo entre o fim nominal do treino e o inicio do teste. Os valores padrao sao zero para compatibilidade retroativa.
++
++`StrategyLab.evaluate_nested(candidate_ids, bars, outer_config, inner_config)` escolhe candidatos apenas por walk-forward interno aplicado ao segmento de treino externo e mede o selecionado no teste externo intocado. A lista de candidatos precisa ser pre-registrada; nenhum status e promovido automaticamente.
++
++`StrategyLab.compare_experiments(...)` compara experimentos somente quando dataset, protocolo, simbolo, timeframe e numero de janelas OOS coincidem. Usa circular block bootstrap e ajuste step-down de Holm; exige por padrao oito janelas para classificar evidencia como `EXPLORATORY_REVIEW`. Amostras menores recebem `INSUFFICIENT_EVIDENCE`.
++
++Limites: a inferencia e exploratoria e sensivel a tamanho da amostra, block_size e dependencia temporal. Nao substitui White SPA/Reality Check, Probability of Backtest Overfitting, validação cross-market/regime ou revisao independente. `REVIEW_REQUIRED` e `EXPLORATORY_REVIEW` nao significam edge provado; candidatos continuam `RESEARCH_ONLY`. Nao ha otimizacao irrestrita, paper trading ou execucao.
+diff --git a/investai_quant/__init__.py b/investai_quant/__init__.py
+index fac634b..597babd 100644
+--- a/investai_quant/__init__.py
++++ b/investai_quant/__init__.py
+@@ -79,6 +79,17 @@ from investai_quant.portfolio_backtest import (
+ 
+ __all__ += ["PortfolioBacktestReport", "PortfolioBacktester", "PortfolioTrade"]
+ 
+-from investai_quant.lab import StrategyCandidate, StrategyExperiment, StrategyLab
++from investai_quant.lab import (
++    StrategyCandidate, StrategyComparison, StrategyExperiment,
++    StrategyLab, StrategyNestedExperiment,
++)
++from investai_quant.validation import (
++    circular_block_bootstrap_mean_pvalue,
++    holm_adjust,
++)
+ 
+-__all__ += ["StrategyCandidate", "StrategyExperiment", "StrategyLab"]
++__all__ += [
++    "StrategyCandidate", "StrategyComparison", "StrategyExperiment",
++    "StrategyLab", "StrategyNestedExperiment",
++    "circular_block_bootstrap_mean_pvalue", "holm_adjust",
++]
+diff --git a/investai_quant/lab.py b/investai_quant/lab.py
+index 9f542f8..0cb63d4 100644
+--- a/investai_quant/lab.py
++++ b/investai_quant/lab.py
+@@ -19,13 +19,18 @@ from investai_core.errors import ValidationError
+ from investai_core.ids import config_hash, new_id
+ from investai_core.storage import Database
+ from investai_quant.costs import CostModel
++from investai_quant.backtest import Backtester
+ from investai_quant.strategies import (
+     MovingAverageCross,
+     RsiReversion,
+     Strategy,
+     VolatilityBreakout,
+ )
+-from investai_quant.walkforward import WFConfig, run_walkforward
++from investai_quant.walkforward import WFConfig, generate_windows, run_walkforward
++from investai_quant.validation import (
++    circular_block_bootstrap_mean_pvalue,
++    holm_adjust,
++)
+ 
+ _FACTORIES = {
+     "ma_cross": MovingAverageCross,
+@@ -45,6 +50,56 @@ class StrategyCandidate:
+     status: str
+ 
+ 
++@dataclass(frozen=True)
++class StrategyNestedExperiment:
++    id: str
++    config_hash: str
++    dataset_hash: str
++    protocol_hash: str
++    status: str
++    report: dict
++    created_at: str
++    execution: str = "DISABLED"
++
++    def to_dict(self) -> dict:
++        return {
++            "id": self.id,
++            "config_hash": self.config_hash,
++            "dataset_hash": self.dataset_hash,
++            "protocol_hash": self.protocol_hash,
++            "status": self.status,
++            "report": dict(self.report),
++            "created_at": self.created_at,
++            "execution": self.execution,
++            "promotion": "NOT_AUTOMATICALLY_ALLOWED",
++        }
++
++
++@dataclass(frozen=True)
++class StrategyComparison:
++    id: str
++    config_hash: str
++    dataset_hash: str
++    protocol_hash: str
++    status: str
++    report: dict
++    created_at: str
++    execution: str = "DISABLED"
++
++    def to_dict(self) -> dict:
++        return {
++            "id": self.id,
++            "config_hash": self.config_hash,
++            "dataset_hash": self.dataset_hash,
++            "protocol_hash": self.protocol_hash,
++            "status": self.status,
++            "report": dict(self.report),
++            "created_at": self.created_at,
++            "execution": self.execution,
++            "promotion": "NOT_AUTOMATICALLY_ALLOWED",
++        }
++
++
+ @dataclass(frozen=True)
+ class StrategyExperiment:
+     id: str
+@@ -135,6 +190,18 @@ class StrategyLab:
+                 "CREATE INDEX IF NOT EXISTS idx_strategy_runs_candidate "
+                 "ON strategy_experiments(candidate_id,created_at)"
+             )
++            con.execute(
++                "CREATE TABLE IF NOT EXISTS strategy_comparisons ("
++                "id TEXT PRIMARY KEY, config_hash TEXT NOT NULL UNIQUE, "
++                "dataset_hash TEXT NOT NULL, protocol_hash TEXT NOT NULL, "
++                "status TEXT NOT NULL, report_json TEXT NOT NULL, created_at TEXT NOT NULL)"
++            )
++            con.execute(
++                "CREATE TABLE IF NOT EXISTS strategy_nested_experiments ("
++                "id TEXT PRIMARY KEY, config_hash TEXT NOT NULL UNIQUE, "
++                "dataset_hash TEXT NOT NULL, protocol_hash TEXT NOT NULL, "
++                "status TEXT NOT NULL, report_json TEXT NOT NULL, created_at TEXT NOT NULL)"
++            )
+ 
+     @staticmethod
+     def _build(family: str, parameters: dict) -> Strategy:
+@@ -295,6 +362,8 @@ class StrategyLab:
+                 "test_bars": wf_config.test_bars,
+                 "step_bars": wf_config.step_bars,
+                 "stop_percent": wf_config.stop_percent,
++                "purge_bars": wf_config.purge_bars,
++                "embargo_bars": wf_config.embargo_bars,
+             },
+             "costs": costs.to_dict(),
+             "initial_cash": initial_cash,
+@@ -332,6 +401,372 @@ class StrategyLab:
+             ).fetchone()
+         return self._experiment_from_row(row)
+ 
++    def evaluate_nested(
++        self,
++        candidate_ids,
++        bars: list,
++        outer_config: WFConfig,
++        inner_config: WFConfig,
++        *,
++        cost_model: CostModel | None = None,
++        initial_cash: float = 10_000.0,
++        minimum_inner_windows: int = 2,
++    ) -> StrategyNestedExperiment:
++        """Nested walk-forward cronologico: selecao interna, teste externo.
++
++        A lista de candidatos deve ser definida antes da avaliacao. Para cada
++        fold externo, candidatos sao ordenados exclusivamente pelo OOS interno
++        calculado no segmento externo de treino. O escolhido e testado uma vez
++        no segmento externo intocado. O metodo nao atualiza status/promove.
++        """
++        if isinstance(candidate_ids, (str, bytes)) or not isinstance(candidate_ids, (list, tuple)):
++            raise ValidationError("candidate_ids deve ser lista/tupla")
++        ids = list(candidate_ids)
++        if not 2 <= len(ids) <= 128:
++            raise ValidationError("nested evaluation requer de 2 a 128 candidatos")
++        if any(not isinstance(item, str) or not item.strip() for item in ids):
++            raise ValidationError("candidate_id invalido")
++        if len(set(ids)) != len(ids):
++            raise ValidationError("candidate_ids duplicados")
++        if not isinstance(outer_config, WFConfig) or not isinstance(inner_config, WFConfig):
++            raise ValidationError("outer_config e inner_config devem ser WFConfig")
++        if isinstance(minimum_inner_windows, bool) or not isinstance(minimum_inner_windows, int) or minimum_inner_windows < 2:
++            raise ValidationError("minimum_inner_windows deve ser inteiro >= 2")
++        symbol, timeframe, dataset_hash = self._validate_dataset(bars)
++        candidate_records = [self.candidate(item) for item in ids]
++        if any(item is None for item in candidate_records):
++            missing = [candidate_id for candidate_id, item in zip(ids, candidate_records) if item is None]
++            raise ValidationError(f"candidatos inexistentes: {missing}")
++        costs = cost_model or CostModel()
++        if not isinstance(costs, CostModel):
++            raise ValidationError("cost_model deve ser CostModel")
++        if isinstance(initial_cash, bool) or not isinstance(initial_cash, Real):
++            raise ValidationError("initial_cash deve ser numerico")
++        initial_cash = float(initial_cash)
++        if not isfinite(initial_cash) or initial_cash <= 0:
++            raise ValidationError("initial_cash deve ser finito e positivo")
++
++        outer_specs = generate_windows(len(bars), outer_config)
++        outer_backtester = Backtester(cost_model=costs, initial_cash=initial_cash)
++        folds = []
++        for spec in outer_specs:
++            inner_train = list(bars[spec["train_start"]:spec["train_end"]])
++            outer_test = list(bars[spec["test_start"]:spec["test_end"]])
++            ranked = []
++            for candidate in candidate_records:
++                strategy = self._build(candidate.family, candidate.parameters)
++                try:
++                    inner_report = run_walkforward(
++                        strategy, inner_train, inner_config,
++                        symbol=symbol, timeframe=timeframe,
++                        cost_model=costs, initial_cash=initial_cash,
++                    )
++                except ValueError:
++                    continue
++                inner_returns = inner_report.test_returns()
++                if len(inner_returns) < minimum_inner_windows:
++                    continue
++                average = sum(inner_returns) / len(inner_returns)
++                positive_ratio = sum(value > 0 for value in inner_returns) / len(inner_returns)
++                ranked.append({
++                    "candidate_id": candidate.id,
++                    "candidate_hash": candidate.config_hash,
++                    "inner_window_count": len(inner_returns),
++                    "inner_average_oos_return_percent": round(average, 8),
++                    "inner_positive_window_ratio": round(positive_ratio, 8),
++                    "inner_warnings": list(inner_report.warnings),
++                })
++            ranked.sort(key=lambda item: (
++                -item["inner_average_oos_return_percent"],
++                -item["inner_positive_window_ratio"],
++                item["candidate_id"],
++            ))
++            selected = ranked[0] if ranked else None
++            outer_result = None
++            if selected is not None:
++                selected_candidate = next(
++                    item for item in candidate_records if item.id == selected["candidate_id"]
++                )
++                selected_strategy = self._build(
++                    selected_candidate.family, selected_candidate.parameters
++                )
++                backtest = outer_backtester.run(
++                    selected_strategy, outer_test, symbol=symbol,
++                    timeframe=timeframe, stop_percent=outer_config.stop_percent,
++                )
++                outer_result = backtest.metrics
++            folds.append({
++                "fold": spec["index"],
++                "outer_train": [spec["train_start"], spec["train_end"]],
++                "outer_purged_bars": spec["purged_bars"],
++                "outer_embargo_bars": spec["embargo_bars"],
++                "outer_test": [spec["test_start"], spec["test_end"]],
++                "selected_candidate_id": selected["candidate_id"] if selected else None,
++                "inner_candidates": ranked,
++                "outer_oos_metrics": outer_result,
++            })
++
++        outer_returns = [
++            item["outer_oos_metrics"].get("total_return_percent", 0.0)
++            for item in folds if item["outer_oos_metrics"] is not None
++        ]
++        complete = len(outer_returns) == len(outer_specs)
++        report = {
++            "symbol": symbol,
++            "timeframe": timeframe,
++            "candidate_ids": sorted(ids),
++            "outer_fold_count": len(outer_specs),
++            "completed_outer_folds": len(outer_returns),
++            "outer_average_oos_return_percent": (
++                round(sum(outer_returns) / len(outer_returns), 8) if outer_returns else None
++            ),
++            "outer_positive_fold_ratio": (
++                round(sum(value > 0 for value in outer_returns) / len(outer_returns), 8)
++                if outer_returns else None
++            ),
++            "outer_returns_percent": [round(value, 8) for value in outer_returns],
++            "folds": folds,
++            "selection_rule": "MAXIMUM_INNER_AVERAGE_OOS_RETURN; TIE_BREAK_POSITIVE_RATIO_THEN_CANDIDATE_ID",
++            "outer_test_used_for_selection": False,
++            "automatic_winner": None,
++            "limitations": [
++                "A lista de candidatos precisa ser pre-registrada e imutavel durante o experimento.",
++                "O resultado e condicionado ao dataset, custos, candidatos e protocolo declarados.",
++                "Nao substitui SPA/Reality Check nem validacao em outro periodo/mercado.",
++            ],
++        }
++        protocol = {
++            "candidate_ids": sorted(ids),
++            "outer": {
++                "train_bars": outer_config.train_bars,
++                "test_bars": outer_config.test_bars,
++                "purge_bars": outer_config.purge_bars,
++                "embargo_bars": outer_config.embargo_bars,
++                "stop_percent": outer_config.stop_percent,
++            },
++            "inner": {
++                "train_bars": inner_config.train_bars,
++                "test_bars": inner_config.test_bars,
++                "purge_bars": inner_config.purge_bars,
++                "embargo_bars": inner_config.embargo_bars,
++                "stop_percent": inner_config.stop_percent,
++            },
++            "costs": costs.to_dict(),
++            "initial_cash": initial_cash,
++            "minimum_inner_windows": minimum_inner_windows,
++        }
++        protocol_hash = config_hash(protocol)
++        nested_hash = config_hash({"dataset_hash": dataset_hash, "protocol_hash": protocol_hash})
++        status = "NESTED_OOS_COMPLETE" if complete else "INSUFFICIENT_INNER_EVIDENCE"
++        created_at = datetime.now(timezone.utc).isoformat()
++        with self.db.connect() as con:
++            con.execute("BEGIN IMMEDIATE")
++            existing = con.execute(
++                "SELECT * FROM strategy_nested_experiments WHERE config_hash=?",
++                (nested_hash,),
++            ).fetchone()
++            if existing:
++                return self._nested_from_row(existing)
++            nested_id = new_id("nest")
++            con.execute(
++                "INSERT INTO strategy_nested_experiments "
++                "(id,config_hash,dataset_hash,protocol_hash,status,report_json,created_at) "
++                "VALUES (?,?,?,?,?,?,?)",
++                (nested_id, nested_hash, dataset_hash, protocol_hash, status,
++                 json.dumps(report, sort_keys=True), created_at),
++            )
++            row = con.execute(
++                "SELECT * FROM strategy_nested_experiments WHERE id=?", (nested_id,)
++            ).fetchone()
++        return self._nested_from_row(row)
++
++    @staticmethod
++    def _nested_from_row(row) -> StrategyNestedExperiment:
++        return StrategyNestedExperiment(
++            id=row["id"], config_hash=row["config_hash"],
++            dataset_hash=row["dataset_hash"], protocol_hash=row["protocol_hash"],
++            status=row["status"], report=json.loads(row["report_json"]),
++            created_at=row["created_at"],
++        )
++
++    def nested_experiment(self, nested_id: str) -> StrategyNestedExperiment | None:
++        with self.db.connect() as con:
++            row = con.execute(
++                "SELECT * FROM strategy_nested_experiments WHERE id=?", (nested_id,)
++            ).fetchone()
++        return self._nested_from_row(row) if row else None
++
++    def compare_experiments(
++        self,
++        experiment_ids,
++        *,
++        alpha: float = 0.05,
++        resamples: int = 2000,
++        block_size: int = 2,
++        seed: int = 42,
++        minimum_windows: int = 8,
++    ) -> StrategyComparison:
++        """Compara candidatos no mesmo OOS com bootstrap em blocos + Holm.
++
++        O teste e exploratorio: exige coorte identica (dataset, simbolo,
++        timeframe e protocolo), corrige o erro familiar e nunca promove
++        estrategias. Amostras curtas recebem status de evidencia insuficiente.
++        """
++        if isinstance(experiment_ids, (str, bytes)) or not isinstance(experiment_ids, (list, tuple)):
++            raise ValidationError("experiment_ids deve ser lista/tupla")
++        ids = [item for item in experiment_ids]
++        if len(ids) < 2 or len(ids) > 256:
++            raise ValidationError("compare requer de 2 a 256 experimentos")
++        if any(not isinstance(item, str) or not item.strip() for item in ids):
++            raise ValidationError("experiment_id invalido")
++        if len(set(ids)) != len(ids):
++            raise ValidationError("experiment_ids duplicados")
++        if isinstance(alpha, bool) or not isinstance(alpha, Real):
++            raise ValidationError("alpha deve ser numerico")
++        alpha = float(alpha)
++        if not isfinite(alpha) or not 0 < alpha < 0.5:
++            raise ValidationError("alpha deve estar em (0, 0.5)")
++        if isinstance(minimum_windows, bool) or not isinstance(minimum_windows, int) or minimum_windows < 8:
++            raise ValidationError("minimum_windows deve ser inteiro >= 8")
++        if isinstance(seed, bool) or not isinstance(seed, int):
++            raise ValidationError("seed deve ser inteiro")
++
++        experiments = []
++        for experiment_id in ids:
++            item = self.experiment(experiment_id)
++            if item is None:
++                raise ValidationError(f"Experimento inexistente: {experiment_id}")
++            experiments.append(item)
++        experiments.sort(key=lambda item: item.id)
++        cohort = {
++            (item.dataset_hash, item.protocol_hash, item.symbol, item.timeframe)
++            for item in experiments
++        }
++        if len(cohort) != 1:
++            raise ValidationError(
++                "experimentos devem compartilhar dataset, protocolo, simbolo e timeframe"
++            )
++        dataset_hash, protocol_hash, symbol, timeframe = next(iter(cohort))
++
++        return_series = {}
++        window_counts = {}
++        for item in experiments:
++            raw = item.walkforward.get("test_returns")
++            if not isinstance(raw, list) or len(raw) < 2:
++                raise ValidationError(
++                    f"Experimento {item.id} nao possui janelas OOS suficientes"
++                )
++            values = []
++            for index, value in enumerate(raw):
++                if isinstance(value, bool) or not isinstance(value, Real):
++                    raise ValidationError(f"retorno OOS invalido em {item.id}[{index}]")
++                number = float(value)
++                if not isfinite(number):
++                    raise ValidationError(f"retorno OOS nao-finito em {item.id}[{index}]")
++                values.append(number)
++            return_series[item.id] = values
++            window_counts[item.id] = len(values)
++        if len({len(values) for values in return_series.values()}) != 1:
++            raise ValidationError("experimentos precisam ter as mesmas janelas OOS")
++        if isinstance(block_size, bool) or not isinstance(block_size, int) or block_size < 1:
++            raise ValidationError("block_size deve ser inteiro positivo")
++        if block_size > min(window_counts.values()):
++            raise ValidationError("block_size excede o numero de janelas")
++
++        raw_pvalues = {}
++        means = {}
++        for offset, item in enumerate(experiments):
++            values = return_series[item.id]
++            means[item.id] = sum(values) / len(values)
++            raw_pvalues[item.id] = circular_block_bootstrap_mean_pvalue(
++                values, resamples=resamples, block_size=block_size,
++                seed=seed + offset,
++            )
++        adjusted = holm_adjust(raw_pvalues)
++        enough_data = min(window_counts.values()) >= minimum_windows
++        details = []
++        for item in experiments:
++            mean_return = means[item.id]
++            adjusted_p = adjusted[item.id]
++            details.append({
++                "experiment_id": item.id,
++                "candidate_id": item.candidate_id,
++                "mean_oos_return_percent": round(mean_return, 8),
++                "window_count": window_counts[item.id],
++                "raw_block_bootstrap_pvalue": round(raw_pvalues[item.id], 8),
++                "holm_adjusted_pvalue": round(adjusted_p, 8),
++                "positive_after_familywise_correction": bool(
++                    enough_data and mean_return > 0 and adjusted_p <= alpha
++                ),
++            })
++        status = "EXPLORATORY_REVIEW" if enough_data else "INSUFFICIENT_EVIDENCE"
++        protocol = {
++            "experiment_ids": sorted(ids),
++            "dataset_hash": dataset_hash,
++            "protocol_hash": protocol_hash,
++            "symbol": symbol,
++            "timeframe": timeframe,
++            "alpha": alpha,
++            "resamples": resamples,
++            "block_size": block_size,
++            "seed": seed,
++            "minimum_windows": minimum_windows,
++        }
++        comparison_hash = config_hash(protocol)
++        created_at = datetime.now(timezone.utc).isoformat()
++        report = {
++            "symbol": symbol,
++            "timeframe": timeframe,
++            "experiment_count": len(experiments),
++            "minimum_windows_required": minimum_windows,
++            "evidence_sufficient": enough_data,
++            "alpha": alpha,
++            "method": "CIRCULAR_BLOCK_BOOTSTRAP_MEAN_TEST_PLUS_HOLM",
++            "method_limitations": [
++                "Inferencia exploratoria, sensivel a amostra e escolha do block_size.",
++                "Nao substitui nested CV, SPA/Reality Check ou revisao de data snooping.",
++                "Resultados nao autorizam promocao nem execucao.",
++            ],
++            "results": details,
++            "automatic_winner": None,
++        }
++        with self.db.connect() as con:
++            con.execute("BEGIN IMMEDIATE")
++            existing = con.execute(
++                "SELECT * FROM strategy_comparisons WHERE config_hash=?",
++                (comparison_hash,),
++            ).fetchone()
++            if existing:
++                return self._comparison_from_row(existing)
++            comparison_id = new_id("cmp")
++            con.execute(
++                "INSERT INTO strategy_comparisons "
++                "(id,config_hash,dataset_hash,protocol_hash,status,report_json,created_at) "
++                "VALUES (?,?,?,?,?,?,?)",
++                (comparison_id, comparison_hash, dataset_hash, protocol_hash,
++                 status, json.dumps(report, sort_keys=True), created_at),
++            )
++            row = con.execute(
++                "SELECT * FROM strategy_comparisons WHERE id=?", (comparison_id,)
++            ).fetchone()
++        return self._comparison_from_row(row)
++
++    @staticmethod
++    def _comparison_from_row(row) -> StrategyComparison:
++        return StrategyComparison(
++            id=row["id"], config_hash=row["config_hash"],
++            dataset_hash=row["dataset_hash"], protocol_hash=row["protocol_hash"],
++            status=row["status"], report=json.loads(row["report_json"]),
++            created_at=row["created_at"],
++        )
++
++    def comparison(self, comparison_id: str) -> StrategyComparison | None:
++        with self.db.connect() as con:
++            row = con.execute(
++                "SELECT * FROM strategy_comparisons WHERE id=?", (comparison_id,)
++            ).fetchone()
++        return self._comparison_from_row(row) if row else None
++
+     @staticmethod
+     def _experiment_from_row(row) -> StrategyExperiment:
+         return StrategyExperiment(
+diff --git a/investai_quant/tests/test_lab.py b/investai_quant/tests/test_lab.py
+index be0fbc5..f841438 100644
+--- a/investai_quant/tests/test_lab.py
++++ b/investai_quant/tests/test_lab.py
+@@ -9,6 +9,7 @@ from investai_core.contracts import Bar
+ from investai_core.errors import ValidationError
+ from investai_core.storage import Database
+ from investai_quant.lab import StrategyLab
++from investai_quant.validation import holm_adjust
+ from investai_quant.walkforward import WFConfig
+ 
+ UTC = timezone.utc
+@@ -111,6 +112,66 @@ class TestStrategyLab(unittest.TestCase):
+         with self.assertRaises(ValidationError):
+             self.lab.compare([ea.id, protocol_mismatch.id])
+ 
++    def test_purged_embargoed_walkforward_is_recorded_in_protocol(self):
++        candidate = self.lab.register_candidate("Purge MA", "ma_cross", {"fast": 3, "slow": 8})
++        result = self.lab.evaluate(
++            candidate.id, rising_bars(120),
++            WFConfig(train_bars=30, test_bars=10, purge_bars=2, embargo_bars=3),
++        )
++        self.assertEqual(result.walkforward["windows"][0]["purged_bars"], 2)
++        self.assertEqual(result.walkforward["windows"][0]["embargo_bars"], 3)
++        self.assertNotEqual(
++            result.protocol_hash,
++            self.lab.evaluate(candidate.id, rising_bars(120), WFConfig(30, 10)).protocol_hash,
++        )
++
++    def test_nested_walkforward_selects_inside_and_scores_outer_oos(self):
++        a = self.lab.register_candidate("Nested MA", "ma_cross", {"fast": 3, "slow": 8})
++        b = self.lab.register_candidate("Nested RSI", "rsi_reversion", {"period": 5})
++        bars = rising_bars(240)
++        result = self.lab.evaluate_nested(
++            [a.id, b.id], bars,
++            outer_config=WFConfig(60, 20, purge_bars=2, embargo_bars=2),
++            inner_config=WFConfig(20, 10, purge_bars=1, embargo_bars=1),
++            minimum_inner_windows=2,
++        )
++        self.assertEqual(result.status, "NESTED_OOS_COMPLETE")
++        self.assertGreaterEqual(result.report["completed_outer_folds"], 2)
++        self.assertFalse(result.report["outer_test_used_for_selection"])
++        self.assertIsNone(result.report["automatic_winner"])
++        self.assertEqual(self.lab.nested_experiment(result.id).id, result.id)
++        self.assertEqual(self.lab.candidate(a.id).status, "RESEARCH_ONLY")
++        self.assertEqual(self.lab.candidate(b.id).status, "RESEARCH_ONLY")
++
++    def test_multiple_testing_comparison_is_persisted_and_never_promotes(self):
++        a = self.lab.register_candidate("A", "ma_cross", {"fast": 3, "slow": 8})
++        b = self.lab.register_candidate("B", "rsi_reversion", {"period": 5})
++        bars = rising_bars(180)
++        config = WFConfig(train_bars=30, test_bars=10, purge_bars=1, embargo_bars=1)
++        ea = self.lab.evaluate(a.id, bars, config)
++        eb = self.lab.evaluate(b.id, bars, config)
++        result = self.lab.compare_experiments(
++            [ea.id, eb.id], resamples=200, block_size=2,
++            minimum_windows=8, seed=11,
++        )
++        repeated = self.lab.compare_experiments(
++            [ea.id, eb.id], resamples=200, block_size=2,
++            minimum_windows=8, seed=11,
++        )
++        self.assertEqual(result.id, repeated.id)
++        self.assertEqual(result.status, "EXPLORATORY_REVIEW")
++        self.assertEqual(len(result.report["results"]), 2)
++        self.assertIsNone(result.report["automatic_winner"])
++        self.assertEqual(self.lab.comparison(result.id).id, result.id)
++        self.assertEqual(self.lab.candidate(a.id).status, "RESEARCH_ONLY")
++
++    def test_holm_adjustment_is_monotonic_and_validated(self):
++        adjusted = holm_adjust({"a": 0.01, "b": 0.04, "c": 0.03})
++        self.assertAlmostEqual(adjusted["a"], 0.03)
++        self.assertGreaterEqual(adjusted["b"], adjusted["c"])
++        with self.assertRaises(ValueError):
++            holm_adjust({"a": float("nan")})
++
+     def test_candidate_is_never_automatically_promoted(self):
+         candidate = self.lab.register_candidate("MA", "ma_cross", {"fast": 3, "slow": 8})
+         result = self.lab.evaluate(candidate.id, rising_bars(100), WFConfig(30, 10))
+diff --git a/investai_quant/tests/test_validation.py b/investai_quant/tests/test_validation.py
+new file mode 100644
+index 0000000..6e8dd17
+--- /dev/null
++++ b/investai_quant/tests/test_validation.py
+@@ -0,0 +1,62 @@
++"""Testes adversariais dos controles de inferencia exploratoria."""
++
++import math
++import unittest
++
++from investai_quant.validation import (
++    circular_block_bootstrap_mean_pvalue,
++    holm_adjust,
++)
++
++
++class TestHolmAdjustment(unittest.TestCase):
++    def test_adjustment_is_bounded_and_monotonic_in_sorted_order(self):
++        values = holm_adjust({"h1": 0.01, "h2": 0.04, "h3": 0.03, "h4": 0.9})
++        ordered = sorted(values.items(), key=lambda item: {"h1": 0.01, "h2": 0.04, "h3": 0.03, "h4": 0.9}[item[0]])
++        adjusted = [value for _, value in ordered]
++        self.assertEqual(adjusted, sorted(adjusted))
++        self.assertTrue(all(0 <= value <= 1 for value in adjusted))
++
++    def test_invalid_mappings_and_probabilities_rejected(self):
++        for payload in ({}, [], None, {"": 0.1}, {"a": True}, {"a": -0.1}, {"a": 1.1}, {"a": math.nan}, {"a": "0.1"}):
++            with self.subTest(payload=payload), self.assertRaises(ValueError):
++                holm_adjust(payload)
++
++
++class TestCircularBlockBootstrap(unittest.TestCase):
++    def test_deterministic_positive_series_returns_bounded_pvalue(self):
++        returns = [0.2] * 20
++        first = circular_block_bootstrap_mean_pvalue(
++            returns, resamples=200, block_size=2, seed=123,
++        )
++        second = circular_block_bootstrap_mean_pvalue(
++            returns, resamples=200, block_size=2, seed=123,
++        )
++        self.assertEqual(first, second)
++        self.assertGreaterEqual(first, 0)
++        self.assertLessEqual(first, 1)
++        self.assertAlmostEqual(first, 1 / 201)
++
++    def test_nonpositive_mean_returns_null_pvalue(self):
++        self.assertEqual(
++            circular_block_bootstrap_mean_pvalue([-0.1, 0.0, -0.2], resamples=100),
++            1.0,
++        )
++
++    def test_input_limits_and_nonfinite_values_rejected(self):
++        invalid_inputs = (
++            ([], {}),
++            ([1.0], {}),
++            ([0.1, math.nan], {}),
++            ([0.1, True], {}),
++            ([0.1, 0.2], {"resamples": 99}),
++            ([0.1, 0.2], {"block_size": 3}),
++            ([0.1, 0.2], {"seed": True}),
++        )
++        for values, kwargs in invalid_inputs:
++            with self.subTest(values=values, kwargs=kwargs), self.assertRaises(ValueError):
++                circular_block_bootstrap_mean_pvalue(values, **kwargs)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/investai_quant/tests/test_walkforward.py b/investai_quant/tests/test_walkforward.py
+index c4f7eba..e5809c2 100644
+--- a/investai_quant/tests/test_walkforward.py
++++ b/investai_quant/tests/test_walkforward.py
+@@ -84,6 +84,23 @@ class TestGenerateWindows(unittest.TestCase):
+         with self.assertRaises(ValueError):
+             WFConfig(train_bars=True, test_bars=5)
+ 
++    def test_purge_and_embargo_create_explicit_gaps(self):
++        config = WFConfig(train_bars=20, test_bars=5, purge_bars=2, embargo_bars=3)
++        specs = generate_windows(80, config)
++        first = specs[0]
++        self.assertEqual(first["train_end"], 18)
++        self.assertEqual(first["purge_start"], 18)
++        self.assertEqual(first["purge_end"], 20)
++        self.assertEqual(first["test_start"], 23)
++        self.assertEqual(first["embargo_bars"], 3)
++        self.assertEqual(first["purged_bars"], 2)
++
++    def test_purge_must_leave_minimum_training_window(self):
++        with self.assertRaises(ValueError):
++            WFConfig(train_bars=10, test_bars=5, purge_bars=9)
++        with self.assertRaises(ValueError):
++            WFConfig(train_bars=10, test_bars=5, embargo_bars=-1)
++
+     def test_insufficient_series(self):
+         config = WFConfig(train_bars=50, test_bars=20)
+         with self.assertRaises(ValueError):
+diff --git a/investai_quant/validation.py b/investai_quant/validation.py
+new file mode 100644
+index 0000000..f2cbfc0
+--- /dev/null
++++ b/investai_quant/validation.py
+@@ -0,0 +1,94 @@
++"""Ferramentas deterministicas para correcao de multiplos testes."""
++
++import random
++from collections.abc import Mapping, Sequence
++from math import isfinite
++from numbers import Real
++
++
++def _validated_probability(value, name):
++    if isinstance(value, bool) or not isinstance(value, Real):
++        raise ValueError(f"{name} deve ser numerico")
++    result = float(value)
++    if not isfinite(result) or not 0.0 <= result <= 1.0:
++        raise ValueError(f"{name} deve estar em [0,1]")
++    return result
++
++
++def holm_adjust(p_values: Mapping[str, Real]) -> dict[str, float]:
++    """Retorna p-values ajustados pelo procedimento step-down de Holm.
++
++    Controla o erro familiar sob dependencia arbitraria entre hipoteses,
++    assumindo que os p-values individuais ja estejam validamente calibrados.
++    """
++    if not isinstance(p_values, Mapping) or not p_values:
++        raise ValueError("p_values deve ser um mapeamento nao-vazio")
++    normalized = {}
++    for key, value in p_values.items():
++        if not isinstance(key, str) or not key.strip():
++            raise ValueError("identificador de hipotese invalido")
++        name = key.strip()
++        if name in normalized:
++            raise ValueError(f"identificador duplicado: {name}")
++        normalized[name] = _validated_probability(value, f"p_values[{name}]")
++
++    ordered = sorted(normalized.items(), key=lambda item: (item[1], item[0]))
++    count = len(ordered)
++    adjusted = {}
++    running_max = 0.0
++    for rank, (name, probability) in enumerate(ordered):
++        candidate = min(1.0, (count - rank) * probability)
++        running_max = max(running_max, candidate)
++        adjusted[name] = running_max
++    return {name: adjusted[name] for name in normalized}
++
++
++def circular_block_bootstrap_mean_pvalue(
++    returns: Sequence,
++    *,
++    resamples: int = 2000,
++    block_size: int = 2,
++    seed: int = 42,
++) -> float:
++    """Teste unilateral exploratorio H0: media OOS <= 0.
++
++    Reamostra blocos circulares da serie centralizada sob H0, preservando
++    dependencia local aproximada. O resultado nao substitui inferencia
++    robusta com amostras longas, regimes, custos e multiplos protocolos.
++    """
++    if isinstance(returns, (str, bytes)) or not isinstance(returns, Sequence):
++        raise ValueError("returns deve ser uma sequencia")
++    values = []
++    for index, raw in enumerate(returns):
++        if isinstance(raw, bool) or not isinstance(raw, Real):
++            raise ValueError(f"returns[{index}] deve ser numerico")
++        value = float(raw)
++        if not isfinite(value):
++            raise ValueError(f"returns[{index}] deve ser finito")
++        values.append(value)
++    if len(values) < 2:
++        raise ValueError("sao necessarios ao menos dois retornos")
++    if isinstance(resamples, bool) or not isinstance(resamples, int) or not 100 <= resamples <= 100_000:
++        raise ValueError("resamples deve estar entre 100 e 100000")
++    if isinstance(block_size, bool) or not isinstance(block_size, int) or not 1 <= block_size <= len(values):
++        raise ValueError("block_size deve estar entre 1 e o numero de retornos")
++    if isinstance(seed, bool) or not isinstance(seed, int):
++        raise ValueError("seed deve ser inteiro")
++
++    observed = sum(values) / len(values)
++    if observed <= 0:
++        return 1.0
++    centered = [value - observed for value in values]
++    rng = random.Random(seed)
++    exceedances = 0
++    sample_count = len(values)
++    for _ in range(resamples):
++        sample = []
++        while len(sample) < sample_count:
++            start = rng.randrange(sample_count)
++            take = min(block_size, sample_count - len(sample))
++            sample.extend(centered[(start + offset) % sample_count] for offset in range(take))
++        bootstrap_mean = sum(sample) / sample_count
++        if bootstrap_mean >= observed:
++            exceedances += 1
++    return (exceedances + 1) / (resamples + 1)
+diff --git a/investai_quant/walkforward.py b/investai_quant/walkforward.py
+index 2b5d649..2b6dbb8 100644
+--- a/investai_quant/walkforward.py
++++ b/investai_quant/walkforward.py
+@@ -26,6 +26,8 @@ class WFConfig:
+     test_bars: int
+     step_bars: int | None = None  # padrao: igual a test_bars
+     stop_percent: float | None = None
++    purge_bars: int = 0
++    embargo_bars: int = 0
+ 
+     def __post_init__(self):
+         for name, value, minimum in (
+@@ -48,6 +50,12 @@ class WFConfig:
+                 "step_bars deve ser igual a test_bars para garantir "
+                 "janelas OOS sem sobreposicao nem lacunas"
+             )
++        for name, value in (("purge_bars", self.purge_bars),
++                            ("embargo_bars", self.embargo_bars)):
++            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
++                raise ValueError(f"{name} deve ser inteiro >= 0")
++        if self.purge_bars > self.train_bars - 2:
++            raise ValueError("purge_bars deve preservar ao menos duas barras de treino")
+         if self.stop_percent is not None:
+             if (isinstance(self.stop_percent, bool)
+                     or not isinstance(self.stop_percent, (int, float))):
+@@ -72,10 +80,12 @@ class Window:
+     train_metrics: dict
+     test_metrics: dict
+     config_hash: str
++    purged_bars: int = 0
++    embargo_bars: int = 0
+ 
+     @property
+     def is_contiguous(self) -> bool:
+-        """O teste comeca exatamente onde o treino termina."""
++        """True somente quando nenhum intervalo foi purgado/embargado."""
+         return self.train_end == self.test_start
+ 
+ 
+@@ -125,6 +135,8 @@ class WalkForwardReport:
+                     "train_metrics": w.train_metrics,
+                     "test_metrics": w.test_metrics,
+                     "config_hash": w.config_hash,
++                    "purged_bars": w.purged_bars,
++                    "embargo_bars": w.embargo_bars,
+                 }
+                 for w in self.windows
+             ],
+@@ -140,8 +152,9 @@ def generate_windows(n_bars: int, config: WFConfig) -> list:
+     index = 0
+     train_start = 0
+     while True:
+-        train_end = train_start + config.train_bars
+-        test_start = train_end
++        nominal_train_end = train_start + config.train_bars
++        train_end = nominal_train_end - config.purge_bars
++        test_start = nominal_train_end + config.embargo_bars
+         test_end = test_start + config.test_bars
+         if test_end > n_bars:
+             break
+@@ -149,8 +162,13 @@ def generate_windows(n_bars: int, config: WFConfig) -> list:
+             "index": index,
+             "train_start": train_start,
+             "train_end": train_end,
++            "nominal_train_end": nominal_train_end,
++            "purge_start": train_end,
++            "purge_end": nominal_train_end,
+             "test_start": test_start,
+             "test_end": test_end,
++            "purged_bars": config.purge_bars,
++            "embargo_bars": config.embargo_bars,
+         })
+         index += 1
+         train_start += step
+@@ -212,8 +230,12 @@ def run_walkforward(
+                     "test": [spec["test_start"], spec["test_end"]],
+                     "train_hash": train_report.config_hash,
+                     "test_hash": test_report.config_hash,
++                    "purged_bars": config.purge_bars,
++                    "embargo_bars": config.embargo_bars,
+                 }
+             ),
++            purged_bars=config.purge_bars,
++            embargo_bars=config.embargo_bars,
+         )
+         windows.append(window)
+ 
+@@ -228,6 +250,8 @@ def run_walkforward(
+                 "test_bars": config.test_bars,
+                 "step_bars": config.step_bars,
+                 "stop_percent": config.stop_percent,
++                "purge_bars": config.purge_bars,
++                "embargo_bars": config.embargo_bars,
+                 "costs": (cost_model or CostModel()).to_dict(),
+                 "initial_cash": initial_cash,
+                 "strategy": strategy.name,
+diff --git a/investai_risk/README.md b/investai_risk/README.md
+index b09916c..6b5e9d2 100644
+--- a/investai_risk/README.md
++++ b/investai_risk/README.md
+@@ -1,6 +1,6 @@
+ # INVEST AI RISK — risco, exposição e stress testing
+ 
+-Camada de risco consultiva e de pré-flight. O Risk Gate obrigatório de abertura simulada permanece no `core/risk/manager.py` e `simulation/engine.py`; este pacote não habilita negociação real.
++Camada de risco e pré-flight. O Risk Gate HMAC legado continua obrigatório para toda abertura simulada. Opcionalmente, `SimulationEngine` aplica limites multidimensionais de carteira na mesma transação SQLite da abertura; o pacote não habilita negociação real.
+ 
+ ## Capacidades
+ 
+@@ -8,7 +8,7 @@ Camada de risco consultiva e de pré-flight. O Risk Gate obrigatório de abertur
+ |---|---|
+ | `authorization.py` | Fachada que delega autorização HMAC ao Risk Manager legado e verifica parâmetros de risco |
+ | `exposure.py` | Exposição, concentração, posições sem stop e risco agregado somente leitura |
+-| `portfolio.py` | Pré-flight com posições, notional e risco pendentes; concentração por símbolo, classe, setor, moeda e fator |
++| `portfolio.py` | Avaliação de snapshot e pré-flight com posições, notional e risco pendentes; concentração por símbolo, classe, setor, moeda e fator |
+ | `sizing.py` | Sugestões de quantidade por ATR, volatilidade e Kelly; não substituem o dimensionamento do gate |
+ | `audit.py` | Log de auditoria com cadeia de hash e gravações serializadas |
+ | `stress.py` | Cenários hipotéticos LONG/SHORT por ativo, com fallback explícito `*` e detecção de capital comprometido |
+@@ -49,7 +49,33 @@ manager.require_no_violations(engine, pending_opens=1,
+                               pending_risk=5)
+ ```
+ 
+-Os limites adicionais são avaliados em pré-flight; para uma política de produção, seria necessária uma integração transacional única no motor, testes operacionais e revisão independente.
++Para enforcement durante a abertura simulada, configure a política diretamente no `SimulationEngine`. O snapshot de posições abertas e a posição pendente são avaliados dentro do mesmo `BEGIN IMMEDIATE` que grava nonce, caixa, posição e evento. A avaliação usa a mesma conexão/transação do motor; não abre uma segunda conexão.
++
++```python
++from simulation.engine import SimulationEngine
++from investai_risk import PortfolioLimits
++
++engine = SimulationEngine(
++    database_path="memory/invest.db",
++    account_name="research",
++    portfolio_limits=PortfolioLimits(
++        max_open_positions=5,
++        max_concentration_percent=40,
++        max_by_asset_class_percent={"CRYPTO": 50},
++        max_by_sector_percent={"TECH": 35},
++        max_by_currency_percent={"USD": 70},
++        max_by_factor_percent={"MARKET": 60},
++    ),
++    portfolio_metadata_by_symbol={
++        "BTCUSDT": {
++            "asset_class": "CRYPTO", "sector": "DIGITAL_ASSETS",
++            "currency": "USD", "factors": {"MARKET": 1.0},
++        },
++    },
++)
++```
++
++A política e os metadados são persistidos por conta com hash de integridade e restaurados no reinício. Uma configuração divergente é recusada até migração explícita; não existe migrador automático nesta versão. A política multidimensional é opcional para preservar contas legadas, que continuam protegidas pelo Risk Gate HMAC e limites legados. Quando uma dimensão é configurada, metadados ausentes ou limite inexistente para grupo observado falham fechados. `engine.audit_state()` verifica integridade SQLite, foreign keys, reconciliação de caixa, reservas, eventos e uso de autorizações; é somente-leitura e não corrige divergências.
+ 
+ ## Testes
+ 
+@@ -82,7 +108,4 @@ report = manager.check(engine, metadata_by_symbol={
+ })
+ ```
+ 
+-A checagem continua sendo read-only/pre-flight e nao e chamada automaticamente
+-pelo `SimulationEngine`. Para enforce transacional em producao, os metadados,
+-limites e a abertura teriam de ser verificados dentro da mesma transacao do
+-motor, com fonte de metadados versionada e testes de corrida.
++`PortfolioRiskManager.check()` continua disponível para consultas read-only/pre-flight. O motor utiliza `check_snapshot()` dentro da transação de abertura quando há política configurada. Os metadados nesta release são declarados pelo operador e persistidos com a política; não há serviço externo de classificação, atualização automática nem migração automatizada de política.
+diff --git a/investai_risk/portfolio.py b/investai_risk/portfolio.py
+index 04480b7..47ee2d8 100644
+--- a/investai_risk/portfolio.py
++++ b/investai_risk/portfolio.py
+@@ -99,6 +99,58 @@ class PortfolioRiskManager:
+     def __init__(self, limits: PortfolioLimits | None = None):
+         self.limits = limits or PortfolioLimits()
+ 
++    def check_snapshot(
++        self,
++        positions,
++        equity: float,
++        *,
++        pending_opens: int = 0,
++        pending_notional: float = 0.0,
++        pending_symbol: str | None = None,
++        pending_risk: float = 0.0,
++        metadata_by_symbol: Mapping[str, Mapping] | None = None,
++        account_id: str = "TRANSACTION_SNAPSHOT",
++    ) -> PortfolioRiskReport:
++        """Avalia um snapshot ja lido dentro da transacao do chamador.
++
++        Nao abre outra conexao nem consulta estado mutavel. O SimulationEngine
++        usa este metodo depois de BEGIN IMMEDIATE, garantindo que a decisao
++        seja tomada sobre a mesma imagem SQLite que sera alterada.
++        """
++        if isinstance(positions, (str, bytes)) or not isinstance(positions, (list, tuple)):
++            raise ValueError("positions deve ser uma lista/tupla de posicoes")
++        if isinstance(equity, bool) or not isinstance(equity, Real):
++            raise ValueError("equity deve ser numerico")
++        try:
++            equity_value = float(equity)
++        except (OverflowError, TypeError, ValueError):
++            raise ValueError("equity deve ser finito e positivo") from None
++        if not isfinite(equity_value) or equity_value <= 0:
++            raise ValueError("equity deve ser finito e positivo")
++
++        class _SnapshotEngine:
++            def list_open_positions(self):
++                return list(positions)
++
++            def get_account(self):
++                return {
++                    "account_id": account_id,
++                    "equity_without_unrealized_pnl": equity_value,
++                    "cash_balance": equity_value,
++                }
++
++            def get_open_risk_estimate(self):
++                return None
++
++        return self.check(
++            _SnapshotEngine(),
++            pending_opens=pending_opens,
++            pending_notional=pending_notional,
++            pending_symbol=pending_symbol,
++            pending_risk=pending_risk,
++            metadata_by_symbol=metadata_by_symbol,
++        )
++
+     def check(self, engine, pending_opens: int = 0,
+               pending_notional: float = 0.0,
+               pending_symbol: str | None = None,
+diff --git a/investai_risk/tests/test_portfolio.py b/investai_risk/tests/test_portfolio.py
+index 47c9de4..39981bc 100644
+--- a/investai_risk/tests/test_portfolio.py
++++ b/investai_risk/tests/test_portfolio.py
+@@ -61,6 +61,32 @@ class TestPortfolioLimits(unittest.TestCase):
+ 
+ 
+ class TestPortfolioRiskManager(unittest.TestCase):
++    def test_check_snapshot_evaluates_without_engine_database_reads(self):
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_open_positions=3,
++            max_concentration_percent=100.0,
++        ))
++        report = manager.check_snapshot(
++            [
++                {"asset": "AAA", "entry_price": 100.0, "quantity": 1.0, "stop_price": 95.0},
++            ],
++            1000.0,
++            pending_opens=1,
++            pending_notional=100.0,
++            pending_symbol="BBB",
++            pending_risk=5.0,
++        )
++        self.assertTrue(report.ok, report.violations)
++        self.assertEqual(report.position_count, 2)
++
++    def test_check_snapshot_validates_equity_and_positions(self):
++        manager = PortfolioRiskManager()
++        for equity in (0, -1, float("nan"), True):
++            with self.subTest(equity=equity), self.assertRaises(ValueError):
++                manager.check_snapshot([], equity)
++        with self.assertRaises(ValueError):
++            manager.check_snapshot("not-a-list", 1000.0)
++
+     def test_ok_when_within_limits(self):
+         # 3 posicoes iguais => 33.3% cada (< 40% de concentracao)
+         engine = FakeEngine([
+diff --git a/pyproject.toml b/pyproject.toml
+index a0a8fc8..bbd2d8b 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "invest-ai"
+-version = "0.5.0"
++version = "0.6.0"
+ description = "Plataforma modular de pesquisa quantitativa, dados e risco em modo de simulacao"
+ requires-python = ">=3.11"
+ readme = "README.md"
+diff --git a/simulation/engine.py b/simulation/engine.py
+index 0e931f8..384e25a 100644
+--- a/simulation/engine.py
++++ b/simulation/engine.py
+@@ -5,11 +5,15 @@ from core.risk.manager import (
+     RiskManager,
+ )
+ import sqlite3
++import json
++from collections.abc import Mapping
+ from contextlib import contextmanager
+ from datetime import datetime, timezone
+ from math import isfinite
+ from pathlib import Path
+ 
++from investai_risk.portfolio import PortfolioLimits, PortfolioRiskManager
++
+ 
+ class SimulationError(Exception):
+     pass
+@@ -37,6 +41,8 @@ class SimulationEngine:
+         fee_rate=0.001,
+         slippage_rate=0.0005,
+         max_exposure_pct=MAX_EXPOSURE_PERCENT,
++        portfolio_limits=None,
++        portfolio_metadata_by_symbol=None,
+     ):
+         self.database_path = str(database_path)
+         self.account_name = str(account_name).strip()
+@@ -75,6 +81,134 @@ class SimulationEngine:
+             capital=self.initial_balance,
+             simulation_engine=self,
+         )
++        self._portfolio_risk_manager = None
++        self._portfolio_risk_metadata = {}
++        self._configure_portfolio_risk(
++            portfolio_limits, portfolio_metadata_by_symbol
++        )
++
++    @staticmethod
++    def _portfolio_limits_payload(limits):
++        if not isinstance(limits, PortfolioLimits):
++            raise ValueError("portfolio_limits deve ser PortfolioLimits")
++        return {
++            "max_open_positions": limits.max_open_positions,
++            "max_concentration_percent": limits.max_concentration_percent,
++            "max_open_risk_percent": limits.max_open_risk_percent,
++            "max_by_asset_class_percent": dict(limits.max_by_asset_class_percent),
++            "max_by_sector_percent": dict(limits.max_by_sector_percent),
++            "max_by_currency_percent": dict(limits.max_by_currency_percent),
++            "max_by_factor_percent": dict(limits.max_by_factor_percent),
++        }
++
++    @staticmethod
++    def _normalize_portfolio_metadata(metadata):
++        if not isinstance(metadata, Mapping):
++            raise ValueError("portfolio_metadata_by_symbol deve ser um mapeamento")
++        normalized = {}
++        for raw_symbol, raw_data in metadata.items():
++            if not isinstance(raw_symbol, str) or not raw_symbol.strip():
++                raise ValueError("simbolo invalido em portfolio_metadata_by_symbol")
++            symbol = raw_symbol.strip().upper()
++            if symbol in normalized:
++                raise ValueError(f"metadado duplicado para {symbol}")
++            if not isinstance(raw_data, Mapping):
++                raise ValueError(f"metadado de {symbol} deve ser um mapeamento")
++            item = {}
++            for key, value in raw_data.items():
++                if not isinstance(key, str) or not key.strip():
++                    raise ValueError(f"campo de metadado invalido para {symbol}")
++                key = key.strip()
++                if key == "factors":
++                    if not isinstance(value, Mapping):
++                        raise ValueError(f"factors de {symbol} deve ser um mapeamento")
++                    factors = {}
++                    for factor, loading in value.items():
++                        if not isinstance(factor, str) or not factor.strip():
++                            raise ValueError(f"fator invalido para {symbol}")
++                        number = SimulationEngine._number(
++                            loading, f"factor {symbol}/{factor}"
++                        )
++                        factors[factor.strip().upper()] = number
++                    item[key] = factors
++                elif isinstance(value, str):
++                    if not value.strip():
++                        raise ValueError(f"metadado vazio: {symbol}/{key}")
++                    item[key] = value.strip().upper()
++                else:
++                    raise ValueError(f"metadado nao suportado: {symbol}/{key}")
++            normalized[symbol] = item
++        # Rejeita tipos e valores JSON nao deterministas antes de persistir.
++        json.dumps(normalized, sort_keys=True, allow_nan=False)
++        return normalized
++
++    def _configure_portfolio_risk(self, limits, metadata):
++        supplied = limits is not None or metadata is not None
++        if metadata is not None and limits is None:
++            raise ValueError(
++                "portfolio_metadata_by_symbol exige portfolio_limits"
++            )
++        if limits is not None:
++            limits_payload = self._portfolio_limits_payload(limits)
++            metadata_payload = self._normalize_portfolio_metadata(
++                {} if metadata is None else metadata
++            )
++            requested = {
++                "limits": limits_payload,
++                "metadata": metadata_payload,
++            }
++        else:
++            requested = None
++
++        with self._connect() as db:
++            row = db.execute(
++                "SELECT * FROM sim_portfolio_risk_policy WHERE account_id=?",
++                (self.account_id,),
++            ).fetchone()
++            if row is None and supplied:
++                canonical = json.dumps(requested, sort_keys=True, separators=(",", ":"), allow_nan=False)
++                import hashlib
++                digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
++                db.execute(
++                    "INSERT INTO sim_portfolio_risk_policy "
++                    "(account_id,limits_json,metadata_json,config_hash,created_at) "
++                    "VALUES (?,?,?,?,?)",
++                    (
++                        self.account_id,
++                        json.dumps(limits_payload, sort_keys=True, separators=(",", ":"), allow_nan=False),
++                        json.dumps(metadata_payload, sort_keys=True, separators=(",", ":"), allow_nan=False),
++                        digest,
++                        self._now(),
++                    ),
++                )
++                persisted = requested
++            elif row is not None:
++                persisted = {
++                    "limits": json.loads(row["limits_json"]),
++                    "metadata": json.loads(row["metadata_json"]),
++                }
++                canonical = json.dumps(persisted, sort_keys=True, separators=(",", ":"), allow_nan=False)
++                import hashlib
++                persisted_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
++                if persisted_hash != row["config_hash"]:
++                    raise SimulationError("Hash da politica de risco de portfolio nao confere.")
++                if supplied and requested != persisted:
++                    raise SimulationError(
++                        "Politica de risco de portfolio diverge da politica persistida; "
++                        "alteracao exige migracao explicita."
++                    )
++            else:
++                persisted = None
++
++        if persisted is not None:
++            self._portfolio_risk_manager = PortfolioRiskManager(
++                PortfolioLimits(**persisted["limits"])
++            )
++            self._portfolio_risk_metadata = persisted["metadata"]
++
++    @property
++    def portfolio_risk_enabled(self):
++        return self._portfolio_risk_manager is not None
+ 
+     @property
+     def risk_manager(self):
+@@ -214,6 +348,17 @@ class SimulationEngine:
+                 )
+             """)
+ 
++            db.execute("""
++                CREATE TABLE IF NOT EXISTS sim_portfolio_risk_policy (
++                    account_id INTEGER PRIMARY KEY,
++                    limits_json TEXT NOT NULL,
++                    metadata_json TEXT NOT NULL,
++                    config_hash TEXT NOT NULL,
++                    created_at TEXT NOT NULL,
++                    FOREIGN KEY(account_id) REFERENCES sim_accounts(id)
++                )
++            """)
++
+     def _get_or_create_account(self):
+         with self._connect() as db:
+             row = db.execute(
+@@ -468,11 +613,36 @@ class SimulationEngine:
+                 (self.account_id,)
+             ).fetchone()
+ 
+-            exposure = db.execute("""
+-                SELECT COALESCE(SUM(entry_notional), 0)
+-                FROM sim_positions
++            open_rows = db.execute("""
++                SELECT * FROM sim_positions
+                 WHERE account_id = ? AND status = 'OPEN'
+-            """, (self.account_id,)).fetchone()[0]
++                ORDER BY id
++            """, (self.account_id,)).fetchall()
++            open_positions = [dict(row) for row in open_rows]
++            exposure = sum(float(row["entry_notional"]) for row in open_rows)
++
++            if self._portfolio_risk_manager is not None:
++                portfolio_equity = float(account["cash_balance"]) + exposure
++                pending_risk = (
++                    abs(execution_price - stop_price) * quantity
++                    if stop_price is not None else 0.0
++                )
++                try:
++                    portfolio_report = self._portfolio_risk_manager.check_snapshot(
++                        open_positions,
++                        portfolio_equity,
++                        pending_opens=1,
++                        pending_notional=notional,
++                        pending_symbol=asset,
++                        pending_risk=pending_risk,
++                        metadata_by_symbol=self._portfolio_risk_metadata,
++                        account_id=str(self.account_id),
++                    )
++                    portfolio_report.raise_if_violated()
++                except (RiskBlockedError, ValueError) as error:
++                    raise RiskAuthorizationError(
++                        f"Risk Gate de portfolio bloqueou a abertura: {error}"
++                    ) from error
+ 
+             exposure_limit = (
+                 account["initial_balance"]
+@@ -765,6 +935,102 @@ class SimulationEngine:
+             return [dict(row) for row in rows]
+ 
+ 
++    def audit_state(self, *, tolerance: float = 1e-6):
++        """Auditoria somente-leitura de consistencia do estado simulado.
++
++        Verifica caixa reconciliado, exposicao reservada, eventos por posicao,
++        uso de autorizacoes, integridade SQLite e chaves estrangeiras.
++        Nao corrige nem altera registros.
++        """
++        tolerance = self._number(tolerance, "tolerance")
++        if tolerance < 0:
++            raise ValueError("tolerance deve ser >= 0")
++        violations = []
++        with self._connect() as db:
++            account = db.execute(
++                "SELECT * FROM sim_accounts WHERE id=?", (self.account_id,)
++            ).fetchone()
++            positions = db.execute(
++                "SELECT * FROM sim_positions WHERE account_id=? ORDER BY id",
++                (self.account_id,),
++            ).fetchall()
++            events = db.execute(
++                "SELECT * FROM sim_events WHERE account_id=? ORDER BY id",
++                (self.account_id,),
++            ).fetchall()
++            usage_count = db.execute(
++                "SELECT COUNT(*) FROM sim_authorization_usage WHERE account_id=?",
++                (self.account_id,),
++            ).fetchone()[0]
++            integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
++            foreign_key_errors = db.execute("PRAGMA foreign_key_check").fetchall()
++
++        if integrity != "ok":
++            violations.append(f"SQLITE_INTEGRITY:{integrity}")
++        if foreign_key_errors:
++            violations.append(f"FOREIGN_KEY_ERRORS:{len(foreign_key_errors)}")
++
++        open_positions = [row for row in positions if row["status"] == "OPEN"]
++        closed_positions = [row for row in positions if row["status"] == "CLOSED"]
++        unknown_statuses = [row["id"] for row in positions if row["status"] not in ("OPEN", "CLOSED")]
++        if unknown_statuses:
++            violations.append(f"UNKNOWN_POSITION_STATUS:{unknown_statuses}")
++
++        expected_cash = float(account["initial_balance"])
++        closed_net = sum(float(row["net_pnl"] or 0.0) for row in closed_positions)
++        open_reserved = sum(
++            float(row["entry_notional"]) + float(row["entry_fee"])
++            for row in open_positions
++        )
++        expected_cash += closed_net - open_reserved
++        actual_cash = float(account["cash_balance"])
++        if abs(actual_cash - expected_cash) > tolerance:
++            violations.append(
++                f"CASH_RECONCILIATION:{actual_cash:.12f}!={expected_cash:.12f}"
++            )
++
++        reserved_notional = sum(float(row["entry_notional"]) for row in open_positions)
++        open_event_count = sum(1 for row in events if row["action"] == "OPEN")
++        if usage_count > open_event_count:
++            violations.append(
++                f"AUTHORIZATION_USAGE_EXCEEDS_OPEN_EVENTS:{usage_count}>{open_event_count}"
++            )
++
++        by_position = {}
++        for event in events:
++            by_position.setdefault(event["position_id"], []).append(event)
++        for position in positions:
++            related = by_position.get(position["id"], [])
++            open_count = sum(1 for event in related if event["action"] == "OPEN")
++            close_count = sum(1 for event in related if event["action"] == "CLOSE")
++            if open_count != 1:
++                violations.append(f"POSITION_{position['id']}_OPEN_EVENTS:{open_count}")
++            expected_close_count = 1 if position["status"] == "CLOSED" else 0
++            if close_count != expected_close_count:
++                violations.append(
++                    f"POSITION_{position['id']}_CLOSE_EVENTS:{close_count}!={expected_close_count}"
++                )
++            if len(related) != open_count + close_count:
++                violations.append(f"POSITION_{position['id']}_UNKNOWN_EVENTS")
++
++        return {
++            "ok": not violations,
++            "violations": tuple(violations),
++            "account_id": self.account_id,
++            "position_count": len(positions),
++            "open_positions": len(open_positions),
++            "closed_positions": len(closed_positions),
++            "event_count": len(events),
++            "authorization_usage_count": int(usage_count),
++            "cash_balance": actual_cash,
++            "expected_cash_balance": expected_cash,
++            "reserved_exposure": reserved_notional,
++            "integrity_check": integrity,
++            "foreign_key_errors": len(foreign_key_errors),
++            "read_only": True,
++            "execution": "DISABLED",
++        }
++
+     def get_account_valuation(self, market_prices):
+         """Calcula o patrimonio estimado de liquidacao das posicoes."""
+         from collections.abc import Mapping
+diff --git a/tests/test_simulation_portfolio_risk.py b/tests/test_simulation_portfolio_risk.py
+new file mode 100644
+index 0000000..09b0158
+--- /dev/null
++++ b/tests/test_simulation_portfolio_risk.py
+@@ -0,0 +1,164 @@
++"""Enforcement transacional dos limites de carteira no SimulationEngine."""
++
++import sqlite3
++import tempfile
++import unittest
++from pathlib import Path
++
++from investai_risk.portfolio import PortfolioLimits
++from simulation.engine import RiskAuthorizationError, SimulationEngine, SimulationError
++
++
++class TestSimulationPortfolioRisk(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.db = Path(self.tmp.name) / "portfolio-risk.db"
++        self.limits = PortfolioLimits(
++            max_open_positions=5,
++            max_concentration_percent=100.0,
++            max_open_risk_percent=2.0,
++            max_by_asset_class_percent={"CRYPTO": 40.0, "ETF": 100.0},
++        )
++        self.metadata = {
++            "BTCUSDT": {"asset_class": "CRYPTO"},
++            "IVVB11": {"asset_class": "ETF"},
++        }
++        self.engine = SimulationEngine(
++            database_path=self.db,
++            initial_balance=2000.0,
++            account_name="portfolio",
++            fee_rate=0.0,
++            slippage_rate=0.0,
++            max_exposure_pct=100.0,
++            portfolio_limits=self.limits,
++            portfolio_metadata_by_symbol=self.metadata,
++        )
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    @staticmethod
++    def open_authorized(engine, asset, quantity, price=100.0, stop=99.0):
++        authorization = engine.risk_manager.issue_authorization(
++            asset=asset, side="LONG", entry=price, stop=stop,
++            quantity=quantity,
++        )
++        position = engine.open_position(
++            asset, "LONG", quantity, price, stop_price=stop,
++            authorization=authorization,
++        )
++        return position, authorization
++
++    def test_group_limit_is_enforced_inside_open_transaction(self):
++        self.open_authorized(self.engine, "IVVB11", 1.0)
++        authorization = self.engine.risk_manager.issue_authorization(
++            asset="BTCUSDT", side="LONG", entry=100.0,
++            stop=99.0, quantity=1.0,
++        )
++        with self.assertRaisesRegex(RiskAuthorizationError, "CONCENTRACAO_ASSET_CLASS"):
++            self.engine.open_position(
++                "BTCUSDT", "LONG", 1.0, 100.0,
++                stop_price=99.0, authorization=authorization,
++            )
++        with sqlite3.connect(self.db) as con:
++            nonce_used = con.execute(
++                "SELECT COUNT(*) FROM sim_authorization_usage WHERE nonce=?",
++                (authorization.nonce,),
++            ).fetchone()[0]
++            positions = con.execute(
++                "SELECT COUNT(*) FROM sim_positions WHERE account_id=? AND status='OPEN'",
++                (self.engine.account_id,),
++            ).fetchone()[0]
++        self.assertEqual(nonce_used, 0)
++        self.assertEqual(positions, 1)
++
++    def test_policy_is_restored_after_restart_without_runtime_reconfiguration(self):
++        self.assertTrue(self.engine.portfolio_risk_enabled)
++        restarted = SimulationEngine(
++            database_path=self.db,
++            initial_balance=2000.0,
++            account_name="portfolio",
++            fee_rate=0.0,
++            slippage_rate=0.0,
++            max_exposure_pct=100.0,
++        )
++        self.assertTrue(restarted.portfolio_risk_enabled)
++        self.open_authorized(restarted, "IVVB11", 1.0)
++        with self.assertRaises(RiskAuthorizationError):
++            self.open_authorized(restarted, "BTCUSDT", 1.0)
++
++    def test_policy_change_requires_explicit_migration(self):
++        changed = PortfolioLimits(
++            max_open_positions=5,
++            max_concentration_percent=100.0,
++            max_open_risk_percent=2.0,
++            max_by_asset_class_percent={"CRYPTO": 75.0, "ETF": 100.0},
++        )
++        with self.assertRaisesRegex(SimulationError, "diverge"):
++            SimulationEngine(
++                database_path=self.db,
++                initial_balance=2000.0,
++                account_name="portfolio",
++                fee_rate=0.0,
++                slippage_rate=0.0,
++                max_exposure_pct=100.0,
++                portfolio_limits=changed,
++                portfolio_metadata_by_symbol=self.metadata,
++            )
++
++    def test_persisted_policy_hash_is_verified_on_restart(self):
++        with sqlite3.connect(self.db) as con:
++            con.execute(
++                "UPDATE sim_portfolio_risk_policy SET config_hash='tampered' WHERE account_id=?",
++                (self.engine.account_id,),
++            )
++        with self.assertRaisesRegex(SimulationError, "Hash da politica"):
++            SimulationEngine(
++                database_path=self.db,
++                initial_balance=2000.0,
++                account_name="portfolio",
++                fee_rate=0.0,
++                slippage_rate=0.0,
++                max_exposure_pct=100.0,
++            )
++
++    def test_missing_group_metadata_fails_closed(self):
++        authorization = self.engine.risk_manager.issue_authorization(
++            asset="DOGEUSDT", side="LONG", entry=100.0,
++            stop=99.0, quantity=1.0,
++        )
++        with self.assertRaisesRegex(RiskAuthorizationError, "METADADO_AUSENTE"):
++            self.engine.open_position(
++                "DOGEUSDT", "LONG", 1.0, 100.0,
++                stop_price=99.0, authorization=authorization,
++            )
++
++    def test_audit_state_reconciles_open_and_closed_positions(self):
++        position, _ = self.open_authorized(self.engine, "IVVB11", 1.0)
++        opened = self.engine.audit_state()
++        self.assertTrue(opened["ok"], opened["violations"])
++        self.assertAlmostEqual(opened["cash_balance"], opened["expected_cash_balance"])
++        self.engine.close_position(position["id"], 110.0)
++        closed = self.engine.audit_state()
++        self.assertTrue(closed["ok"], closed["violations"])
++        self.assertEqual(closed["open_positions"], 0)
++        self.assertEqual(closed["closed_positions"], 1)
++        self.assertEqual(closed["event_count"], 2)
++
++    def test_audit_detects_cash_drift_without_mutating_state(self):
++        self.open_authorized(self.engine, "IVVB11", 1.0)
++        with sqlite3.connect(self.db) as con:
++            con.execute(
++                "UPDATE sim_accounts SET cash_balance=cash_balance-7 WHERE id=?",
++                (self.engine.account_id,),
++            )
++        before = self.engine.get_account()["cash_balance"]
++        report = self.engine.audit_state()
++        after = self.engine.get_account()["cash_balance"]
++        self.assertFalse(report["ok"])
++        self.assertTrue(any("CASH_RECONCILIATION" in item for item in report["violations"]))
++        self.assertEqual(before, after)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/tests_integration/test_simulation_close_crash_recovery.py b/tests_integration/test_simulation_close_crash_recovery.py
+new file mode 100644
+index 0000000..359f19c
+--- /dev/null
++++ b/tests_integration/test_simulation_close_crash_recovery.py
+@@ -0,0 +1,102 @@
++"""Crash/restart nos pontos intermediarios do fechamento simulado."""
++
++import os
++import sqlite3
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from simulation.engine import SimulationEngine
++
++
++class TestSimulationCloseCrashRecovery(unittest.TestCase):
++    def _run_crash_case(self, crash_stage, exit_code):
++        with tempfile.TemporaryDirectory() as tmp:
++            db_path = Path(tmp) / f"close-crash-{crash_stage}.db"
++            engine = SimulationEngine(
++                database_path=db_path, initial_balance=1000.0,
++                account_name="CLOSE_CRASH", fee_rate=0.001,
++                slippage_rate=0.0005,
++            )
++            authorization = engine.risk_manager.issue_authorization(
++                asset="BTCUSDT", side="LONG", entry=100.0,
++                stop=99.0, quantity=1.0,
++            )
++            position = engine.open_position(
++                "BTCUSDT", "LONG", 1.0, 100.0,
++                stop_price=99.0, authorization=authorization,
++            )
++            cash_before = engine.get_account()["cash_balance"]
++
++            child = f"""
++import os
++from contextlib import contextmanager
++from simulation.engine import SimulationEngine
++engine = SimulationEngine(
++    database_path={str(db_path)!r}, initial_balance=1000.0,
++    account_name="CLOSE_CRASH", fee_rate=0.001, slippage_rate=0.0005,
++)
++class CrashProxy:
++    def __init__(self, connection): self.connection = connection
++    def execute(self, sql, parameters=()):
++        cursor = self.connection.execute(sql, parameters)
++        normalized = " ".join(sql.upper().split())
++        stage = {crash_stage!r}
++        if stage == "after_cash" and normalized.startswith("UPDATE SIM_ACCOUNTS SET CASH_BALANCE = CASH_BALANCE +"):
++            os._exit({exit_code})
++        if stage == "after_position" and normalized.startswith("UPDATE SIM_POSITIONS SET STATUS = 'CLOSED'"):
++            os._exit({exit_code})
++        return cursor
++    def __getattr__(self, name): return getattr(self.connection, name)
++original_connect = engine._connect
++@contextmanager
++def crash_connect():
++    with original_connect() as connection:
++        yield CrashProxy(connection)
++engine._connect = crash_connect
++engine.close_position({position['id']}, 110.0)
++os._exit({exit_code + 1})
++"""
++            env = dict(os.environ)
++            env["PYTHONPATH"] = str(ROOT)
++            result = subprocess.run(
++                [sys.executable, "-c", child], cwd=str(ROOT), env=env,
++                capture_output=True, text=True, timeout=20,
++            )
++            self.assertEqual(result.returncode, exit_code, result.stderr)
++
++            reopened = SimulationEngine(
++                database_path=db_path, initial_balance=1000.0,
++                account_name="CLOSE_CRASH", fee_rate=0.001,
++                slippage_rate=0.0005,
++            )
++            recovered = reopened.get_position(position["id"])
++            self.assertEqual(recovered["status"], "OPEN")
++            self.assertAlmostEqual(
++                reopened.get_account()["cash_balance"], cash_before
++            )
++            with sqlite3.connect(db_path) as con:
++                events = con.execute(
++                    "SELECT action FROM sim_events ORDER BY id"
++                ).fetchall()
++                integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
++            self.assertEqual([row[0] for row in events], ["OPEN"])
++            self.assertEqual(integrity, "ok")
++            audit = reopened.audit_state()
++            self.assertTrue(audit["ok"], audit["violations"])
++
++    def test_crash_after_cash_update_rolls_back_entire_close(self):
++        self._run_crash_case("after_cash", 81)
++
++    def test_crash_after_position_update_rolls_back_entire_close(self):
++        self._run_crash_case("after_position", 82)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)

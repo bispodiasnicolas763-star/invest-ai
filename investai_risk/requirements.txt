@@ -1,0 +1,6 @@
+# INVEST AI RISK — dependencias
+# Padrao do projeto: SOMENTE biblioteca padrao do Python (stdlib).
+# Dependencia de INTEGRACAO: investai_core (contratos/storage) e o
+# legado core.risk.manager + simulation.engine do proprio repositorio
+# (duck-typed, sem fork do codigo).
+# Ver README.md.

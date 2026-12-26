@@ -1,0 +1,3 @@
+# INVEST AI CORE — dependencias
+# Padrao do projeto: SOMENTE biblioteca padrao do Python (stdlib).
+# Nenhuma dependencia externa em runtime. Ver README.md.

@@ -1,0 +1,55 @@
+INVEST AI — VALIDACAO CONSOLIDADA
+Data: 2026-12-25
+Ambiente: Linux | Python 3.13.5 | pytest 9.0.2
+
+SUITE COMPLETA
+Comando: python -m pytest -q -W always::ResourceWarning
+Resultado: 626 passed, 214 subtests passed
+Tempo na execucao registrada: 6.48s
+Revalidacao do ZIP final extraido em diretorio limpo: 626 passed, 214 subtests passed.
+Avisos ResourceWarning: nenhum registrado.
+
+COMPILACAO
+Comando: python -m compileall -q core config markets simulation tests investai_core investai_data investai_quant investai_risk investai_brain tests_integration
+Resultado: aprovado.
+
+COBERTURA DOS CINCO PACOTES MODULARES
+Comando: python -m pytest -q --cov --cov-report=term-missing -W always::ResourceWarning
+Resultado: 626 passed, 214 subtests passed
+Instrucoes medidas: 3.242 | nao cobertas: 243
+Ramificacoes medidas: 1.154 | parcialmente cobertas: 168
+Cobertura agregada (branch coverage): 90.3%
+Pacotes incluidos: investai_core, investai_data, investai_quant, investai_risk, investai_brain.
+Observacao: a cobertura nao inclui o nucleo legado core/simulation/markets.
+
+SMOKE TESTS LEGADOS
+- tests/test_market.py: aprovado
+- tests/test_risk.py: aprovado; informou EXECUCAO FINANCEIRA DESATIVADA
+- tests/test_risk_advanced.py: aprovado; informou EXECUCAO REAL DESATIVADA
+- tests/test_strategy_lab.py: aprovado; informou EXECUCAO REAL DESATIVADA
+
+VALIDADOR DE AMBIENTE
+Comando: bash scripts/termux_validate.sh
+Resultado: script executado e suíte completa passou; execução atual foi Linux x86_64 com PREFIX não definido, portanto não é teste Termux.
+
+QUALIDADE PADRONIZADA
+Comando: bash scripts/run_quality.sh
+Resultado: compilacao aprovada; 626 passed, 214 subtests passed.
+
+NOVAS AREAS DE TESTE
+- Stop LONG/SHORT monotônico; nao permite afrouxamento.
+- Overflow numerico em abertura/fechamento sem mutacao parcial.
+- HMAC validado antes de revelar incompatibilidade de conta.
+- Stress de carteira com choque LONG/SHORT por simbolo.
+- Block bootstrap deterministico com blocos, VaR/CVaR empiricos e drawdown.
+- Backup/restauracao SQLite via API nativa, validacao integrity/foreign key e publicacao segura.
+
+LIMITES DA EVIDENCIA
+- Execucao reproduzida em Linux/Python 3.13.5, nao no Termux/Android.
+- Nenhum teste envia ordem a corretora; negociacao real permanece desativada.
+- Providers REST dependem de rede e nao foram validados contra servicos externos nesta execucao.
+- CI GitHub foi configurado, mas nao foi executado no GitHub nesta sessao.
+- ZIP final: testzip OK; manifesto SHA-256 OK; patch passou em patch -p1 --dry-run contra o ZIP original.
+
+VERIFICACAO GLOBAL DO AMBIENTE (NAO E DEPENDENCIA DO PROJETO)
+`python -m pip check` apontou conflito preexistente: moviepy 2.2.1 pede pillow<12, mas o ambiente tem pillow 12.3.0. Nenhum dos dois pacotes faz parte das dependencias de runtime/teste declaradas pelo INVEST AI.

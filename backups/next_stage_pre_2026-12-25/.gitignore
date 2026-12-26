@@ -1,0 +1,43 @@
+# Segredos e credenciais
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*secret*
+*credentials*
+
+# Bancos e dados locais
+memory/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+
+# Backups e versões antigas
+backups/
+*.bak
+*.bak-*
+*.pre_*
+*.backup
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Relatórios e auditorias locais
+reports/
+auditoria.txt
+auditoria_invest.py
+invest_ai_auditoria.txt
+invest_ai_codigo_auditoria.zip
+
+# Sistema
+.DS_Store
+Thumbs.db
+simulation/pre-accounting-*/

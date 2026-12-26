@@ -1,0 +1,2415 @@
+diff --git a/.gitignore b/.gitignore
+index ea1a64f..fa10782 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -41,3 +41,8 @@ invest_ai_codigo_auditoria.zip
+ .DS_Store
+ Thumbs.db
+ simulation/pre-accounting-*/
++
++# Coverage artifacts
++.coverage
++.coverage.*
++htmlcov/
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index a5add81..a0f213a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,31 @@
+ # Changelog
+ 
+-## 0.2.0 — continuidade técnica (25/12/2026)
++## 0.4.0 — limites multidimensionais de carteira (25/12/2026)
++
++- Risk PortfolioLimits agora aceita tetos por classe de ativo, setor, moeda e fator.
++- Metadados são explícitos por símbolo; ausência de dados exigidos ou limite não configurado para grupo observado bloqueia o pre-flight, sem inferências silenciosas.
++- Exposição de classe/setor/moeda é medida como percentual do notional bruto; fator usa notional ponderado por beta absoluto.
++- Limites são normalizados e imutáveis; limites pendentes entram no cálculo.
++- Testes para agregação multi-símbolo, fatores long/short, metadados ausentes/malformados e enforcement via `require_no_violations`.
++- Testes de encerramento abrupto do processo durante migração, ingestão e abertura simulada: SQLite recupera integridade e reverte schema/candles/checkpoint, nonce, caixa e posição não confirmados.
++- Fuzz determinístico de 750 linhas OHLCV adversariais para testar rejeição sem exceções inesperadas.
++
++Limite: permanece um pre-flight read-only. O SimulationEngine não invoca automaticamente estes limites; enforce atômico requer metadados versionados dentro da transação de abertura.
++
++## 0.3.0 — ingestao incremental e backtest multiativo (25/12/2026)
++
++- Ingestao incremental por fonte/simbolo/timeframe com checkpoint SQLite.
++- Persistencia de candles e checkpoint na mesma transacao `BEGIN IMMEDIATE`.
++- Retry exponencial limitado com jitter para falhas transientes; erros permanentes nao sao repetidos.
++- Rate-limit minimo por instancia, thread-safe e configuravel.
++- UPSERT idempotente para janela sobreposta; checkpoint monotonicamente crescente.
++- Backtest multiativo experimental com caixa compartilhado, LONG/SHORT 1:1, stops, limite por posicao, teto de exposicao bruta e maximo de posicoes.
++- Alocacao deterministica por forca de sinal e simbolo; historico de cada estrategia e limitado a barras ja observadas.
++- Testes para concorrencia, rollback atomico, retry, rate-limit, idempotencia, custos e carteira multiativo.
++
++Limites: sem cursor universal de historico, WebSocket, rate-limit distribuido, calendario de sessoes, custos por classe/venue, FX, borrow/funding ou liquidacao. Metricas anualizadas do portfolio podem ser enviesadas com timestamps assincronos. Sem execucao financeira real.
++
++## 0.2.0 — continuidade tecnica (25/12/2026)
+ 
+ - Endurecimento de validação numérica dos indicadores, métricas e camada consultiva.
+ - Backtest LONG/SHORT simplificado e sizing direcional, com limites explicitados.
+diff --git a/ENTREGA.md b/ENTREGA.md
+index a0d7192..cc1e491 100644
+--- a/ENTREGA.md
++++ b/ENTREGA.md
+@@ -1,39 +1,40 @@
+-# Entrega consolidada — INVEST AI
++# Entrega consolidada — INVEST AI 0.4.0
+ 
+-Data: 25/12/2026 | Versão declarada: 0.2.0 | Estado: SIMULATION / advisory-only.
++Data: 25/12/2026 | Estado: SIMULATION / advisory-only.
+ 
+ ## Conteúdo
+ 
+-Esta pasta contém o projeto consolidado (núcleo legado + cinco pacotes modulares), testes, documentação, workflow de CI, scripts de qualidade e backups selecionados dos arquivos modificados. `PATCH_FULL_PROGRESS.diff` contém as diferenças textuais em relação ao ZIP modular original recebido. `MANIFEST.sha256` permite conferir a integridade dos arquivos.
++Projeto consolidado (núcleo legado + cinco pacotes modulares), testes, documentação, workflow CI, scripts de qualidade, backups da etapa anterior e backups dos arquivos modificados. `PATCH_NEXT_STAGE.diff` contém as alterações das etapas 0.3.0 e 0.4.0 em relação à versão 0.2.0. `MANIFEST.sha256` verifica a integridade dos arquivos incluídos.
+ 
+ ## Validação reproduzida
+ 
+-- 626 testes e 214 subtestes aprovados.
++- 667 testes e 984 subtestes aprovados.
+ - `compileall` aprovado.
+-- 90,3% de cobertura branch agregada nos cinco pacotes `investai_*` (não inclui `core/`, `simulation/`, `markets/`).
++- 90,1% de cobertura total nos cinco pacotes `investai_*`; não inclui `core/`, `simulation/`, `markets/`.
+ - Quatro smoke tests do legado aprovados.
+-- Nenhum `ResourceWarning` no comando da suíte.
++- Três testes de encerramento abrupto do processo (migration/ingestão/abertura simulada) aprovados; 750 casos adversariais OHLCV fuzz determinísticos passaram.
++- Nenhum `ResourceWarning` na suíte.
+ - Ambiente: Linux x86_64, Python 3.13.5, SQLite 3.46.1, pytest 9.0.2.
+ 
+-Isso não é validação Termux: no ambiente desta execução `PREFIX` não estava definido. O script `scripts/termux_validate.sh` foi incluído para registrar ambiente e rodar a regressão no aparelho.
++## Recursos acrescentados
+ 
+-## Instalação de teste no Termux
+-
+-1. Não sobrescreva sua pasta funcional. Mantenha esta versão como candidata separada.
+-2. No Termux, execute `termux-setup-storage` se o ZIP estiver em Downloads; instale Python e unzip com `pkg install python unzip`.
+-3. Extraia o ZIP para uma pasta nova, entre nela e execute:
++- Ingestão incremental com checkpoint SQLite, retry/backoff, rate-limit local e persistência atômica de dados + checkpoint.
++- Backtest multiativo experimental com caixa compartilhado, LONG/SHORT 1:1, stops, limite por posição e teto de exposição bruta.
++- Pré-flight de concentração por classe de ativo, setor, moeda e fator, com metadados explícitos e falha fechada quando faltam dados/limites.
+ 
+-```bash
+-python -m pip install -r requirements-dev.txt
+-bash scripts/termux_validate.sh
+-```
++## Instalação de teste no Termux
+ 
+-4. Preserve a saída integral. Só substitua a pasta principal depois de validar no aparelho e fazer backup dos bancos/dados.
++1. Extraia em pasta nova; não sobrescreva a versão funcional.
++2. Instale Python e unzip (`pkg install python unzip`).
++3. Execute `python -m pip install -r requirements-dev.txt`.
++4. Execute `bash scripts/termux_validate.sh` e preserve a saída integral.
++5. Só substitua a instalação principal depois de validar no aparelho e fazer backup de bancos/dados.
+ 
+-## Segurança e procedência
++## Segurança e limites
+ 
+-- Nenhuma credencial de corretora foi adicionada.
+-- Nenhuma ordem real é enviada ou autorizada.
+-- Não houve push, commit ou merge no GitHub; a cópia original de `main` permanece intacta.
+-- O diretório não contém metadados Git completos.
+-- O block bootstrap e o stress test são ferramentas de pesquisa, não previsões. As limitações estão em `README.md`, `SECURITY.md` e `docs/`.
++- Nenhuma credencial de corretora foi adicionada; nenhuma ordem real é enviada ou autorizada.
++- Ingestão ainda não tem WebSocket, cursor histórico universal nem rate-limit distribuído.
++- Backtest multiativo usa custos uniformes e não modela FX, calendário, borrow/funding, liquidação ou impacto de mercado. Métricas anualizadas podem ser enviesadas em séries assíncronas.
++- Limites multidimensionais de RISK são read-only/pre-flight, não estão ligados atomicamente ao motor e dependem de metadados fornecidos pelo chamador.
++- Não houve push, commit ou merge no GitHub; `main` permanece intacta.
++- Esta entrega não é validação Termux nem prova de rentabilidade.
+diff --git a/README.md b/README.md
+index 82f1b1f..6c6b410 100644
+--- a/README.md
++++ b/README.md
+@@ -4,14 +4,31 @@ Plataforma modular de pesquisa de mercado, engenharia de dados, análise quantit
+ 
+ > **Aviso operacional:** backtests, dados históricos, regras e estimativas de risco não garantem resultados futuros. Resultados dependem da qualidade dos dados, das premissas de custos e do modelo de execução.
+ 
++## Backtest multiativo
++
++O QUANT inclui `PortfolioBacktester`, experimental, com caixa compartilhado,
++limites por posição e exposição bruta, LONG/SHORT com colateral 1:1 e custos
++uniformes. Não modela FX, calendário de bolsas, funding/borrow, liquidação ou
++impacto de mercado. Em calendários assíncronos, métricas anualizadas podem
++ser enviesadas. Consulte `investai_quant/README.md`.
++
++## Ingestao incremental de mercado
++
++A camada DATA agora inclui `IncrementalIngestor`, com checkpoint persistente
++por fonte/simbolo/timeframe, retry limitado para falhas transientes, intervalo
++minimo entre requisicoes e commit atomico de candles + checkpoint. Como os
++providers atuais nao oferecem cursor universal, a coleta reprocessa uma janela
++sobreposta e depende do UPSERT para idempotencia. Consulte
++`investai_data/README.md`.
++
+ ## Mapa da arquitetura
+ 
+ | Camada | Responsabilidade | Estado nesta entrega |
+ |---|---|---|
+ | `investai_core/` | Contratos, configuração, SQLite, migrações, logs, relógio e monitoramento | Implementada; testes locais |
+-| `investai_data/` | Providers públicos, CSV histórico, normalização OHLCV, qualidade e cache | Implementada; rede depende de disponibilidade externa |
+-| `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT, métricas, walk-forward e bootstrap histórico | Implementada para simulação spot simplificada |
+-| `investai_risk/` | Fachada do Risk Gate legado, pré-flight, exposição, sizing, auditoria e stress testing | Implementada; não substitui o gate legado |
++| `investai_data/` | Providers públicos, CSV histórico, normalização OHLCV, qualidade, cache e ingestão incremental | Implementada; rede depende de disponibilidade externa |
++| `investai_quant/` | Indicadores, estratégias, backtest LONG/SHORT e multiativo, métricas, walk-forward e bootstrap histórico | Implementada para pesquisa/simulação spot simplificada |
++| `investai_risk/` | Fachada do Risk Gate legado, pré-flight multidimensional, exposição, sizing, auditoria e stress testing | Implementada; não substitui o gate legado nem aplica limites extras automaticamente |
+ | `investai_brain/` | Knowledge base, busca/RAG extrativa, evidências, memória, aprendizagem e advisor | Implementada como inteligência determinística consultiva; sem LLM integrado |
+ | `core/`, `simulation/`, `markets/` | Núcleo legado, motor de simulação e integrações existentes | Preservados e incluídos na suíte de regressão |
+ 
+diff --git a/RELATORIO_ETAPA_0_4.md b/RELATORIO_ETAPA_0_4.md
+new file mode 100644
+index 0000000..48e54c3
+--- /dev/null
++++ b/RELATORIO_ETAPA_0_4.md
+@@ -0,0 +1,87 @@
++# Relatório técnico — INVEST AI 0.4.0
++
++Data: 25/12/2026  
++Base: cópia consolidada 0.2.0 recebida na conversa  
++Estado: SIMULATION / advisory-only
++
++## Resumo executivo
++
++Esta rodada avançou em três frentes: coleta incremental de dados, pesquisa quantitativa multiativo e controle de concentração multidimensional de carteira. As mudanças foram aplicadas sobre uma cópia de trabalho, com backups dos arquivos alterados e testes de regressão. Não houve alteração remota no GitHub.
++
++## DATA — ingestão incremental
++
++Novo módulo `investai_data.ingest`:
++
++- Checkpoint por fonte/símbolo/timeframe.
++- Checkpoint só avança depois de a coleta ser validada e persistida.
++- Candles e checkpoint são gravados na mesma transação SQLite `BEGIN IMMEDIATE`.
++- Falha antes do commit reverte os dois; repetição é idempotente via UPSERT.
++- Retry exponencial limitado, jitter e filtro de erros transitórios; erros permanentes como HTTP 400 não são repetidos.
++- Rate-limit configurável e thread-safe dentro da instância do ingestor.
++- Testes de concorrência, rollback, repetição, retry exhaustion e limite de chamadas.
++- Teste subprocess encerra o processo após inserir candles, antes do checkpoint/commit; ao reabrir, candles e checkpoint não existem e `PRAGMA integrity_check` retorna `ok`.
++- Teste subprocess encerra o processo depois de executar DDL/DML da migration, antes do registro da versão; schema e tabela de migrações são revertidos e a integridade permanece `ok`.
++- Teste subprocess encerra o processo após inserir a posição, quando nonce e caixa já foram alterados, mas antes do evento/commit; ao reabrir, saldo, posições, nonce e eventos permanecem intactos e `integrity_check=ok`.
++- Fuzz determinístico (seed fixa) exercita 750 linhas OHLCV com tipos e números adversariais; nenhuma exceção inesperada escapou da validação.
++
++Limite deliberado: providers atuais expõem `limit`/`end_time`, não um cursor histórico universal `start_time`. O ingestor reprocessa janela sobreposta; não declara sincronização histórica ilimitada nem streaming.
++
++## QUANT — backtest multiativo
++
++Novo módulo `investai_quant.portfolio_backtest`:
++
++- Estratégia independente por símbolo e caixa compartilhado.
++- Alocação determinística por força do sinal, com desempate pelo símbolo.
++- Limite percentual por posição, teto de exposição bruta e máximo de posições.
++- LONG e SHORT com colateral 1:1, stops, gaps, custos em entrada/saída e encerramento no último candle de cada ativo.
++- As estratégias recebem somente o histórico já observado, evitando look-ahead pelo argumento de barras futuras.
++- Séries com timestamps assíncronos são aceitas; o relatório alerta que métricas anualizadas podem ser enviesadas quando os intervalos não são regulares.
++
++Limites: custos uniformes, sem conversão FX, calendário de bolsas, funding, borrow, liquidação, profundidade ou impacto de mercado. É um motor de pesquisa, não uma simulação de execução institucional.
++
++## RISK — concentração multidimensional
++
++`PortfolioLimits` e `PortfolioRiskManager` agora aceitam tetos opcionais por classe de ativo, setor, moeda e fator.
++
++- Classe/setor/moeda: notional do grupo como percentual do notional bruto total.
++- Fator: soma de `notional * abs(beta)` como percentual do notional bruto total.
++- Metadados são fornecidos explicitamente por símbolo; nomes são normalizados sem inferir dados ausentes.
++- Posição pendente entra no cálculo.
++- Metadados obrigatórios ausentes ou grupo sem limite configurado geram violação; fator inválido gera erro controlado.
++- Configurações de limite são normalizadas e imutáveis.
++
++Limite crítico: continua sendo uma checagem read-only/pre-flight. Não está integrada atomicamente à abertura do `SimulationEngine`; um chamador que ignore o pre-flight não recebe esses limites adicionais. O Risk Gate por operação continua sendo a fronteira obrigatória do motor legado.
++
++## Validação reproduzida
++
++Ambiente: Linux x86_64, Python 3.13.5, SQLite 3.46.1, pytest 9.0.2.
++
++- Suíte integral: **667 passed, 984 subtests passed**.
++- Compilação `compileall`: aprovada.
++- Testes de crash/restart em processo separado: 3 aprovados (migration, ingestão e abertura simulada).
++- Cobertura combinada dos cinco pacotes modulares: **90,1%** (3.711 instruções; 1.350 ramificações medidas).
++- Quatro smoke tests legados: aprovados; execução financeira permanece desativada.
++- `scripts/termux_validate.sh`: executado, mas identificou Linux x86_64 e `PREFIX` ausente. Isso não é teste no Android/Termux.
++- Nenhum `ResourceWarning` na suíte.
++
++## Arquivos principais
++
++- `investai_data/ingest.py`
++- `investai_data/candles.py`
++- `investai_data/tests/test_ingest.py`
++- `investai_quant/portfolio_backtest.py`
++- `investai_quant/tests/test_portfolio_backtest.py`
++- `tests_integration/test_data_quant_risk.py`
++- `investai_risk/portfolio.py`
++- `investai_risk/tests/test_portfolio.py`
++
++## Próximas etapas técnicas
++
++1. Rodar a suíte em Termux/Android e fazer ensaio de crash/restart.
++2. Implementar cursor histórico e rate-limit distribuído; depois WebSocket desacoplado.
++3. Adicionar custos por classe/venue, calendário de sessão, FX e regras de corporate actions.
++4. Evoluir backtest para rebalanceamento por pesos-alvo, purged/embargoed validation e atribuição de performance.
++5. Versionar metadados de instrumentos e integrar limites multidimensionais à mesma transação do motor, com revisão independente.
++6. Ampliar stress para gaps, liquidez, correlação em crise e risco de contraparte.
++
++Nenhuma credencial foi adicionada, nenhuma ordem real foi enviada e `main` não foi alterada.
+diff --git a/TEST_RESULTS.txt b/TEST_RESULTS.txt
+index 1c62099..05c14fe 100644
+--- a/TEST_RESULTS.txt
++++ b/TEST_RESULTS.txt
+@@ -1,12 +1,11 @@
+-INVEST AI — VALIDACAO CONSOLIDADA
++INVEST AI — VALIDACAO CONSOLIDADA 0.4.0
+ Data: 2026-12-25
+-Ambiente: Linux | Python 3.13.5 | pytest 9.0.2
++Ambiente: Linux x86_64 | Python 3.13.5 | SQLite 3.46.1 | pytest 9.0.2
+ 
+ SUITE COMPLETA
+-Comando: python -m pytest -q -W always::ResourceWarning
+-Resultado: 626 passed, 214 subtests passed
+-Tempo na execucao registrada: 6.48s
+-Revalidacao do ZIP final extraido em diretorio limpo: 626 passed, 214 subtests passed.
++Comando: bash scripts/run_quality.sh
++Resultado: 667 passed, 984 subtests passed
++Tempo na execucao registrada: 5.91s
+ Avisos ResourceWarning: nenhum registrado.
+ 
+ COMPILACAO
+@@ -14,42 +13,51 @@ Comando: python -m compileall -q core config markets simulation tests investai_c
+ Resultado: aprovado.
+ 
+ COBERTURA DOS CINCO PACOTES MODULARES
+-Comando: python -m pytest -q --cov --cov-report=term-missing -W always::ResourceWarning
+-Resultado: 626 passed, 214 subtests passed
+-Instrucoes medidas: 3.242 | nao cobertas: 243
+-Ramificacoes medidas: 1.154 | parcialmente cobertas: 168
+-Cobertura agregada (branch coverage): 90.3%
++Comando: bash scripts/run_quality.sh --coverage
++Resultado: 667 passed, 984 subtests passed
++Instrucoes medidas: 3.711 | nao cobertas: 284
++Ramificacoes medidas: 1.350 | parcialmente cobertas: 201
++Cobertura total reportada pelo coverage.py: 90.1%
+ Pacotes incluidos: investai_core, investai_data, investai_quant, investai_risk, investai_brain.
+ Observacao: a cobertura nao inclui o nucleo legado core/simulation/markets.
+ 
+ SMOKE TESTS LEGADOS
+-- tests/test_market.py: aprovado
+-- tests/test_risk.py: aprovado; informou EXECUCAO FINANCEIRA DESATIVADA
+-- tests/test_risk_advanced.py: aprovado; informou EXECUCAO REAL DESATIVADA
+-- tests/test_strategy_lab.py: aprovado; informou EXECUCAO REAL DESATIVADA
++- tests/test_market.py: aprovado; execucao desativada
++- tests/test_risk.py: aprovado; execucao financeira desativada
++- tests/test_risk_advanced.py: aprovado; execucao real desativada
++- tests/test_strategy_lab.py: aprovado; execucao real desativada
+ 
+ VALIDADOR DE AMBIENTE
+ Comando: bash scripts/termux_validate.sh
+-Resultado: script executado e suíte completa passou; execução atual foi Linux x86_64 com PREFIX não definido, portanto não é teste Termux.
+-
+-QUALIDADE PADRONIZADA
+-Comando: bash scripts/run_quality.sh
+-Resultado: compilacao aprovada; 626 passed, 214 subtests passed.
+-
+-NOVAS AREAS DE TESTE
+-- Stop LONG/SHORT monotônico; nao permite afrouxamento.
+-- Overflow numerico em abertura/fechamento sem mutacao parcial.
+-- HMAC validado antes de revelar incompatibilidade de conta.
+-- Stress de carteira com choque LONG/SHORT por simbolo.
+-- Block bootstrap deterministico com blocos, VaR/CVaR empiricos e drawdown.
+-- Backup/restauracao SQLite via API nativa, validacao integrity/foreign key e publicacao segura.
++Resultado: 667 testes + 984 subtestes aprovados. Ambiente reportado: Linux x86_64, PREFIX nao detectado. Nao e teste Termux/Android.
++
++NOVAS AREAS DA ETAPA 0.3.0
++- Ingestao incremental com checkpoint persistente por source/symbol/timeframe.
++- Persistencia de candles + checkpoint em transacao SQLite unica.
++- Retry exponencial limitado, jitter e classificacao de falhas transientes/permanentes.
++- Rate-limit local configuravel e protegido contra corrida entre threads da mesma instancia.
++- Repeticao idempotente via UPSERT e checkpoint monotonicamente crescente.
++- Testes de rollback atomico, concorrencia, retry exhaustion, HTTP 400 sem retry e rate-limit.
++- Backtest multiativo com caixa compartilhado e alocacao deterministica.
++- Limite por posicao, teto de exposicao bruta, limite de quantidade de posicoes e LONG/SHORT colateral 1:1.
++- Stops, gaps, encerramento no ultimo candle de cada ativo, custos em ambos os lados e rejeicao de sinais numericamente invalidos.
++- Teste integrado DATA incremental -> SQLite -> QUANT multiativo.
++- Fuzz determinístico com seed fixa: 750 linhas OHLCV adversariais validadas sem exceção inesperada.
++
++NOVAS AREAS DA ETAPA 0.4.0
++- Limites de concentracao de carteira por classe de ativo, setor, moeda e fator.
++- Metadados explicitos por simbolo, normalizacao de simbolos/grupos e configuracoes imutaveis.
++- Exposicao por classe/setor/moeda como percentual do notional bruto; fatores como notional * abs(beta) / notional total.
++- Posicao pendente incluida; metadados ausentes ou grupos sem limite configurado geram bloqueio no pre-flight.
++- Testes para concentracao multi-simbolo, fatores negativos, limites ausentes, metadados invalidos e `require_no_violations`.
++- Crash/restart: 3 testes subprocess aprovados (migration, ingestao e abertura simulada), com rollback de schema/candles/checkpoint/nonce/caixa/posicao e `integrity_check=ok`.
+ 
+ LIMITES DA EVIDENCIA
+ - Execucao reproduzida em Linux/Python 3.13.5, nao no Termux/Android.
++- Ingestao usa janela sobreposta porque providers atuais nao expoem cursor universal start_time; sem WebSocket/streaming.
++- Rate-limit e por instancia, nao coordenado entre processos/dispositivos.
++- Backtest multiativo usa custos uniformes, sem FX, calendario de bolsa, funding/borrow, impacto ou liquidacao. Series assincronas podem enviesar metricas anualizadas.
++- Limites multidimensionais de RISK continuam read-only/pre-flight; nao estao integrados atomicamente ao SimulationEngine e dependem de metadados fornecidos pelo chamador.
+ - Nenhum teste envia ordem a corretora; negociacao real permanece desativada.
+ - Providers REST dependem de rede e nao foram validados contra servicos externos nesta execucao.
+-- CI GitHub foi configurado, mas nao foi executado no GitHub nesta sessao.
+-- ZIP final: testzip OK; manifesto SHA-256 OK; patch passou em patch -p1 --dry-run contra o ZIP original.
+-
+-VERIFICACAO GLOBAL DO AMBIENTE (NAO E DEPENDENCIA DO PROJETO)
+-`python -m pip check` apontou conflito preexistente: moviepy 2.2.1 pede pillow<12, mas o ambiente tem pillow 12.3.0. Nenhum dos dois pacotes faz parte das dependencias de runtime/teste declaradas pelo INVEST AI.
++- CI GitHub esta configurado, mas nao foi executado no GitHub nesta sessao.
+diff --git a/docs/ARCHITECTURE_STATUS.md b/docs/ARCHITECTURE_STATUS.md
+index 748f56f..480be28 100644
+--- a/docs/ARCHITECTURE_STATUS.md
++++ b/docs/ARCHITECTURE_STATUS.md
+@@ -1,4 +1,4 @@
+-# Estado da arquitetura — 25/12/2026
++# Estado da arquitetura — 25/12/2026 | release local 0.4.0
+ 
+ ## Base avaliada
+ 
+@@ -9,9 +9,9 @@ A entrega de trabalho é uma cópia local consolidada do pacote modular recebido
+ | Área | Capacidade presente | Fronteira / lacuna ainda aberta |
+ |---|---|---|
+ | CORE | Configuração SIMULATION-only, contratos, SQLite, WAL, migrações com checksum, transação serializada, backup/restauração verificados, logs, relógio e health registry | Ainda precisa de teste nativo Android, recuperação após encerramento abrupto e política externa de retenção |
+-| DATA | REST público KuCoin/Binance, fonte sintética explícita, CSV local, OHLCV rigoroso, gap/dedup/qualidade, persistência de classe do ativo e adjusted | Sem WebSocket/streaming, ingestão incremental robusta, calendário de bolsa, corporate actions, reconciliação de fontes e SLA de provedores |
+-| QUANT | SMA/EMA/RSI/ATR/Bollinger, estratégias MA/RSI/breakout, sinais LONG/SHORT opcionais, backtest LONG/SHORT simplificado, custos, métricas validadas e walk-forward sem sobreposição | Shorts são modelo de colateral 1:1, não derivativos; sem microestrutura, slippage dinâmico, funding/borrow, multiativos simultâneos, otimização robusta e testes estatísticos múltiplos |
+-| RISK | Fachada para o Risk Gate legado, autorização HMAC, sizing ATR/Kelly/volatilidade, risco/exposição agregados, limites de carteira consultivos/preflight, log de auditoria encadeado e stress testing determinístico | Não é motor independente de liquidação/derivativos; políticas exigem calibração e validação; falta stress testing mais amplo e cenário de gap extremo multiativo |
++| DATA | REST público KuCoin/Binance, fonte sintética explícita, CSV local, OHLCV rigoroso, gap/dedup/qualidade, persistência de classe do ativo e adjusted, ingestão incremental com checkpoint transacional, retry limitado, rate-limit por instância e UPSERT idempotente | Ainda sem WebSocket/streaming, cursor histórico universal, rate-limit distribuído, calendário de bolsa, corporate actions, reconciliação de fontes e SLA de provedores |
++| QUANT | SMA/EMA/RSI/ATR/Bollinger, estratégias MA/RSI/breakout, sinais LONG/SHORT opcionais, backtest LONG/SHORT simplificado, backtest multiativo experimental com caixa compartilhado, limites por posição/exposição bruta, custos, métricas validadas e walk-forward sem sobreposição | Shorts são modelo de colateral 1:1, não derivativos; ainda sem microestrutura, slippage dinâmico, funding/borrow, rebalanceamento por pesos-alvo, custos por classe, otimização robusta e testes estatísticos múltiplos |
++| RISK | Fachada para o Risk Gate legado, autorização HMAC, sizing ATR/Kelly/volatilidade, risco/exposição agregados, limites consultivos/preflight por símbolo, classe, setor, moeda e fator, log de auditoria encadeado e stress testing determinístico | Não é motor independente de liquidação/derivativos; limites multidimensionais ainda não estão integrados à transação de abertura; falta stress testing mais amplo e cenário de gap extremo multiativo |
+ | BRAIN | Pesquisa/indexação, KB, TF-IDF, RAG extrativo com citações, evidência, aprendizagem EMA, memória, registry de modelos e Advisor determinístico | Sem LLM local/nuvem, embeddings ou agente autônomo; recomendação não é previsão nem prova de edge |
+ | LEGADO | Conta/simulação, regras de risco e motor de posição existentes; Risk Gate endurecido em cópia | Ainda requer regressão em Termux e revisão da interoperabilidade final com todos os pacotes |
+ 
+@@ -22,13 +22,31 @@ A entrega de trabalho é uma cópia local consolidada do pacote modular recebido
+ - Stress testing: cenários por símbolo ou fallback explícito, PnL LONG/SHORT, perda relativa ao capital e alerta de capital comprometido.
+ - Quant: block bootstrap em blocos circulares com seed reproduzível, percentis, VaR/CVaR empíricos e drawdown máximo por caminho.
+ - Dados: validação de overflow/NaN/inf, timestamp integral, persistência `asset_class` e `adjusted`, migração de schema antigo, importação CSV estrita.
++- Dados: ingestão incremental com checkpoint por fonte/símbolo/timeframe; candles e checkpoint compartilham transação SQLite; retry apenas para falhas transitórias e rate-limit local configurável; testes de concorrência, rollback, retry e idempotência.
+ - Quant: simulação LONG/SHORT, testes de stops/gaps, sizing direcional, walk-forward sem lacunas/sobreposição, métricas e indicadores com validação numérica.
++- Quant: backtest multiativo experimental com caixa compartilhado, alocação determinística, limites por posição/exposição bruta/quantidade de posições e suporte a séries com timestamps assíncronos (com aviso sobre métricas anualizadas).
+ - Risco: risco pendente incorporado ao preflight, fallback de risco por stop para posições existentes, serialização de abertura e transações de migração.
+ - BRAIN: entradas de pesquisa/evidência/memória com validação estrita, aprendizado idempotente e advisor que rejeita indicadores/símbolos malformados.
+ - CORE/integração: fechamento explícito de conexões, corrida de migração coberta, backup/restore SQLite com verificação de integridade, e script/CI de qualidade adicionados.
++- P0: testes subprocess de encerramento abrupto durante migration, transação de ingestão e abertura simulada; DDL/candles/checkpoint, nonce, caixa e posição não confirmados são revertidos e `integrity_check` permanece `ok`.
++- DATA: fuzz determinístico de 750 linhas OHLCV adversariais sem exceções inesperadas.
+ 
+ ## Estado de validação
+ 
+-A suíte integral final registrou **626 testes + 214 subtestes aprovados**, sem `ResourceWarning`. `compileall`, o script `bash scripts/run_quality.sh` e quatro smoke tests legados também passaram. Cobertura branch agregada dos cinco pacotes modulares: **90,3%** (3.242 instruções / 1.154 ramificações medidas). A cobertura não inclui `core/`, `simulation/` e `markets/`. Ambiente: Linux, Python 3.13.5, pytest 9.0.2. Evidência detalhada em `TEST_RESULTS.txt` e `RELATORIO_PROGRESSO_INTEGRAL.md`.
++A suíte integral final registrou **667 testes + 984 subtestes aprovados**, sem `ResourceWarning`. `compileall`, `bash scripts/run_quality.sh`, `bash scripts/termux_validate.sh` (executado em Linux, não Android) e quatro smoke tests legados também passaram. Cobertura total dos cinco pacotes modulares: **90,1%** (3.711 instruções e 1.350 ramificações medidas). A cobertura não inclui `core/`, `simulation/` e `markets/`. Ambiente: Linux, Python 3.13.5, pytest 9.0.2. Evidência detalhada em `TEST_RESULTS.txt` e `RELATORIO_PROGRESSO_INTEGRAL.md`.
+ 
+ Ambiente de desenvolvimento usado nas rodadas anteriores: Linux, Python 3.13.5, pytest. **Não é validação no Termux** e não prova disponibilidade atual das APIs públicas.
++
++## Marco 0.3.0 — 25/12/2026
++
++- DATA: `IncrementalIngestor` persiste checkpoints por fonte/símbolo/timeframe; candles e checkpoint são atômicos. Retry/backoff trata apenas erros transitórios e o rate-limit é local à instância.
++- QUANT: `PortfolioBacktester` simula vários ativos com caixa compartilhado, alocação determinística, limite por posição, teto de exposição bruta, stops e SHORT colateralizado 1:1.
++- Validação reproduzida no marco 0.3.0: 650 testes + 230 subtestes; cobertura total `coverage.py` de 90,3% nos cinco pacotes modulares.
++- Ainda não é validação Termux. Backtest multiativo é experimental; métricas anualizadas podem sofrer viés com timestamps assíncronos.
++
++## Marco 0.4.0 — 25/12/2026
++
++- RISK: pré-flight de concentração por classe de ativo, setor, moeda e fator; metadados explícitos por símbolo, limites imutáveis, inclusão da posição pendente e fail-closed para metadados exigidos ausentes.
++- Definição: classe/setor/moeda usam percentual do notional bruto; fator usa `notional * abs(beta)` dividido pelo notional bruto.
++- Fronteira: ainda é read-only/pre-flight; não está acoplado à transação de abertura do `SimulationEngine`.
++- Validação final 0.4.0: 667 testes + 984 subtestes; cobertura total 90,1% nos cinco pacotes modulares.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index d134d41..19a05c9 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -7,20 +7,25 @@ O roadmap amplia a plataforma por evidência e prioridade de risco. Não signifi
+ - Manter suíte integral e cobertura como bloqueadores obrigatórios de cada consolidação; ampliar cobertura especialmente nos adaptadores externos e nos caminhos de falha.
+ - Executar em Termux/Android; registrar versão do Python, SQLite, arquitetura e resultados.
+ - Política operacional de backup fora do dispositivo, retenção, criptografia em repouso e ensaio de restauração após crash (snapshot SQLite local já implementado).
+-- Testes de crash/restart durante migração, gravação e abertura simulada.
+-- Teste de stress concorrente e fuzzing de contratos numéricos, CSV, autorizações e serialização.
++- [x] Testes de crash/restart durante migração SQLite e ingestão DATA (rollback atômico verificado).
++- [x] Teste de crash/restart durante abertura simulada após insert da posição: nonce, caixa, posição e evento revertem juntos.
++- [ ] Teste de crash/restart durante fechamento de posição e reconciliação geral do estado legado.
++- [x] Fuzz determinístico inicial de 750 linhas OHLCV com tipos/valores adversariais.
++- [ ] Ampliar fuzzing para CSV, autorizações HMAC, serialização e stress concorrente prolongado.
+ 
+ ## P1 — Dados multi-mercado confiáveis
+ 
+ - Provedores adicionais por classe de ativo e testes contratuais versionados.
+-- Coleta incremental com checkpoint, retry/backoff, rate-limit e deduplicação por origem.
++- [x] Coleta incremental com checkpoint atômico, retry/backoff, rate-limit por instância e UPSERT idempotente em janela sobreposta.
++- [ ] Cursor histórico por provider, paginação `start_time`, rate-limit distribuído e reconciliação de checkpoints.
+ - Calendários/feriados, sessões, timezone e ações corporativas para equities/ETFs.
+ - Reconciliação entre fontes, detecção de candle ausente/duplicado/outlier e proveniência.
+ - Streaming (WebSocket) desacoplado do caminho histórico, com buffer/reconnect e persistência idempotente.
+ 
+ ## P2 — Quant e pesquisa quantitativa
+ 
+-- Backtest multiativo com caixa compartilhado, exposição concorrente, rebalanceamento e custos por classe.
++- [x] Backtest multiativo experimental com caixa compartilhado, exposição concorrente, limites por posição, teto de exposição bruta agregada, SHORT 1:1 e custos uniformes.
++- [ ] Rebalanceamento por pesos-alvo, custos por classe/venue, conversão FX, funding/borrow e calendário de sessão.
+ - Modelos de execução por classe de ativo; spread, profundidade, impacto, borrow, funding e taxas específicas.
+ - Otimização walk-forward nested, purged/embargoed CV quando aplicável e análise de múltiplos testes.
+ - Ampliar block bootstrap para comparação de estratégias, regime detection, dependência temporal longa, sensibilidade de parâmetros e estabilidade temporal.
+@@ -30,7 +35,8 @@ O roadmap amplia a plataforma por evidência e prioridade de risco. Não signifi
+ ## P3 — Risco de carteira
+ 
+ - Ampliar stress tests por símbolo para cenários históricos/hipotéticos com correlação em crise, gaps, liquidez, fatores e convexidade.
+-- Limites por ativo, classe, setor, moeda, fator, liquidez e concentração.
++- [x] Limites consultivos/pre-flight por classe de ativo, setor, moeda e fator com metadados explícitos.
++- [ ] Enforcement transacional no motor; limites por liquidez, concentração cross-account e risco de contraparte.
+ - Cenários de liquidez/saída, risco de contraparte e risco de modelo.
+ - Políticas de sizing limitadas por risco, liquidez, confiança de dados e drawdown.
+ - Relatórios de risco independentes do módulo de estratégia.
+diff --git a/investai_data/README.md b/investai_data/README.md
+index 5926f8f..ded66a1 100644
+--- a/investai_data/README.md
++++ b/investai_data/README.md
+@@ -36,3 +36,28 @@ Provedores REST dependem de disponibilidade/alterações externas. Ainda faltam
+ ```bash
+ python -m pytest investai_data/tests -q
+ ```
++
++## Ingestao incremental (v0.3)
++
++Use `IncrementalIngestor` para repetir coletas sem duplicar candles e sem
++avancar o checkpoint antes da persistencia:
++
++```python
++from investai_core.storage import Database
++from investai_data import CandleStore, DataService, IncrementalIngestor
++
++store = CandleStore(Database("investai_home/market.db"))
++service = DataService(store=store)  # registry publico padrao
++ingestor = IncrementalIngestor(service)
++report = ingestor.sync("binance", "BTCUSDT", "1h", limit=500)
++print(report)
++```
++
++A tabela `ingestion_checkpoints` guarda o ultimo `open_time` confirmado por
++fonte/simbolo/timeframe. Candles e checkpoint sao gravados na mesma transacao
++SQLite `BEGIN IMMEDIATE`; falha antes do commit reverte ambos. A janela e
++sobreposta e gravada via UPSERT, pois os providers atuais oferecem `limit` e
++`end_time`, mas ainda nao possuem cursor universal `start_time`. Retry e
++limitador por instancia sao configuraveis por `RetryPolicy`; erros HTTP
++permanentes (ex.: 400) nao sao repetidos. O modo sintetico continua marcado
++como simulado. Esta camada apenas coleta dados: nao gera sinais nem ordens.
+diff --git a/investai_data/__init__.py b/investai_data/__init__.py
+index da68469..257b1f5 100644
+--- a/investai_data/__init__.py
++++ b/investai_data/__init__.py
+@@ -49,3 +49,6 @@ __all__ = [
+     "sort_and_dedupe",
+     "summarize",
+ ]
++from investai_data.ingest import IncrementalIngestor, IngestionReport, RetryPolicy
++
++__all__ += ["IncrementalIngestor", "IngestionReport", "RetryPolicy"]
+diff --git a/investai_data/candles.py b/investai_data/candles.py
+index 7873eab..b1d77de 100644
+--- a/investai_data/candles.py
++++ b/investai_data/candles.py
+@@ -104,8 +104,12 @@ class CandleStore:
+             adjusted=bool(row["adjusted"]),
+         )
+ 
+-    def save(self, bars: list, source: str = "") -> int:
+-        """Upsert das barras; retorna a quantidade gravada."""
++    def save_in_connection(self, con, bars: list, source: str = "") -> int:
++        """Upsert usando uma conexao/transacao fornecida pelo chamador.
++
++        Permite que ingestao e checkpoint sejam confirmados atomicamente.
++        O chamador e responsavel pelo ciclo de vida e commit da conexao.
++        """
+         if not isinstance(bars, (list, tuple)):
+             raise ContractError("bars deve ser list ou tuple")
+         if not isinstance(source, str):
+@@ -126,14 +130,18 @@ class CandleStore:
+             "asset_class=excluded.asset_class, adjusted=excluded.adjusted"
+         )
+         rows = [self._to_row(bar, source) for bar in bars]
++        con.executemany(sql, rows)
++        return len(rows)
++
++    def save(self, bars: list, source: str = "") -> int:
++        """Upsert das barras; retorna a quantidade gravada."""
+         try:
+             with self.db.connect() as con:
+-                con.executemany(sql, rows)
+-        except StorageError:
++                return self.save_in_connection(con, bars, source)
++        except (StorageError, ContractError):
+             raise
+         except Exception as exc:  # pragma: no cover - defesa
+             raise StorageError(f"Falha ao gravar candles: {exc}") from exc
+-        return len(rows)
+ 
+     def load(
+         self,
+diff --git a/investai_data/ingest.py b/investai_data/ingest.py
+new file mode 100644
+index 0000000..4b990ec
+--- /dev/null
++++ b/investai_data/ingest.py
+@@ -0,0 +1,207 @@
++"""Ingestao incremental com retry limitado e checkpoint atomico.
++
++O provider atual oferece janela por `limit`/`end_time`, nao cursor universal.
++Por isso a ingestao reaproveita uma janela sobreposta: UPSERT torna a repeticao
++idempotente e o checkpoint avanca somente depois da persistencia confirmada.
++"""
++
++from dataclasses import dataclass
++from datetime import datetime, timezone
++import random
++import threading
++import time
++
++from investai_core.errors import ContractError, ProviderError, StorageError
++from investai_data.service import DataService
++
++
++@dataclass(frozen=True)
++class RetryPolicy:
++    max_attempts: int = 3
++    base_delay_seconds: float = 0.5
++    max_delay_seconds: float = 8.0
++    min_interval_seconds: float = 0.0
++
++    def __post_init__(self):
++        if (isinstance(self.max_attempts, bool)
++                or not isinstance(self.max_attempts, int)
++                or self.max_attempts < 1 or self.max_attempts > 10):
++            raise ContractError("max_attempts deve ser inteiro entre 1 e 10")
++        for name in ("base_delay_seconds", "max_delay_seconds", "min_interval_seconds"):
++            value = getattr(self, name)
++            if isinstance(value, bool) or not isinstance(value, (int, float)):
++                raise ContractError(f"{name} deve ser numerico")
++            if value < 0 or value != value or value == float("inf"):
++                raise ContractError(f"{name} deve ser finito e >= 0")
++        if self.max_delay_seconds < self.base_delay_seconds:
++            raise ContractError("max_delay_seconds deve ser >= base_delay_seconds")
++
++
++@dataclass(frozen=True)
++class IngestionReport:
++    source: str
++    symbol: str
++    timeframe: str
++    received: int
++    accepted: int
++    rejected: int
++    persisted: int
++    retries: int
++    checkpoint_open_time_ms: int | None
++    last_success_at: str
++    simulated: bool
++
++
++class IncrementalIngestor:
++    """Coleta repetivel e segura; nao envia ordens nem produz sinais."""
++
++    def __init__(self, service: DataService, *, retry_policy=None,
++                 sleep=time.sleep, monotonic=time.monotonic,
++                 random_fn=random.random):
++        if not isinstance(service, DataService):
++            raise ContractError("service deve ser DataService")
++        if service.store is None:
++            raise ContractError("Ingestao incremental exige CandleStore")
++        self.service = service
++        self.store = service.store
++        self.retry_policy = retry_policy or RetryPolicy()
++        if not isinstance(self.retry_policy, RetryPolicy):
++            raise ContractError("retry_policy deve ser RetryPolicy")
++        self._sleep = sleep
++        self._monotonic = monotonic
++        self._random = random_fn
++        self._last_request_by_source = {}
++        self._rate_lock = threading.Lock()
++        self._init_schema()
++
++    def _init_schema(self):
++        with self.store.db.connect() as con:
++            con.execute(
++                "CREATE TABLE IF NOT EXISTS ingestion_checkpoints ("
++                "source TEXT NOT NULL, symbol TEXT NOT NULL, "
++                "timeframe TEXT NOT NULL, last_open_time_ms INTEGER, "
++                "last_success_at TEXT NOT NULL, received INTEGER NOT NULL, "
++                "accepted INTEGER NOT NULL, PRIMARY KEY(source, symbol, timeframe))"
++            )
++
++    def checkpoint(self, source, symbol, timeframe):
++        with self.store.db.connect() as con:
++            row = con.execute(
++                "SELECT * FROM ingestion_checkpoints "
++                "WHERE source=? AND symbol=? AND timeframe=?",
++                (source, symbol, timeframe),
++            ).fetchone()
++        return dict(row) if row else None
++
++    @staticmethod
++    def _retryable(error):
++        message = str(error).lower()
++        transient = (
++            "http 429", "http 500", "http 502", "http 503", "http 504",
++            "timeout", "timed out", "falha de rede", "connection reset",
++            "temporarily unavailable", "try again", "busy", "locked",
++        )
++        return any(token in message for token in transient)
++
++    def _respect_rate_limit(self, source):
++        interval = float(self.retry_policy.min_interval_seconds)
++        with self._rate_lock:
++            now = self._monotonic()
++            next_allowed = self._last_request_by_source.get(source, now)
++            wait = max(0.0, next_allowed - now)
++            self._last_request_by_source[source] = max(now, next_allowed) + interval
++        if wait > 0:
++            self._sleep(wait)
++
++    def _fetch_with_retry(self, source, symbol, timeframe, limit, end_time):
++        retries = 0
++        for attempt in range(self.retry_policy.max_attempts):
++            self._respect_rate_limit(source)
++            try:
++                result = self.service.fetch(
++                    source, symbol, timeframe, limit=limit,
++                    end_time=end_time, persist=False,
++                )
++                return result, retries
++            except ProviderError as exc:
++                if (attempt + 1 >= self.retry_policy.max_attempts
++                        or not self._retryable(exc)):
++                    raise
++                retries += 1
++                delay = min(
++                    self.retry_policy.max_delay_seconds,
++                    self.retry_policy.base_delay_seconds * (2 ** attempt),
++                )
++                # Jitter somente reduz sincronizacao entre clientes; limitado
++                # a 25% do atraso e reproduzivel por injecao em testes.
++                delay += delay * 0.25 * max(0.0, min(1.0, self._random()))
++                self._sleep(min(self.retry_policy.max_delay_seconds, delay))
++        raise AssertionError("unreachable")
++
++    def sync(self, source, symbol, timeframe, *, limit=500, end_time=None):
++        if not isinstance(source, str) or not source.strip():
++            raise ContractError("source deve ser texto nao-vazio")
++        if not isinstance(symbol, str) or not symbol.strip():
++            raise ContractError("symbol deve ser texto nao-vazio")
++        if not isinstance(timeframe, str) or not timeframe.strip():
++            raise ContractError("timeframe deve ser texto nao-vazio")
++        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10000:
++            raise ContractError("limit deve ser inteiro entre 1 e 10000")
++        if end_time is not None and (
++            not isinstance(end_time, datetime) or end_time.tzinfo is None
++            or end_time.utcoffset() is None
++        ):
++            raise ContractError("end_time deve possuir fuso horario")
++
++        result, retries = self._fetch_with_retry(
++            source, symbol, timeframe, limit, end_time
++        )
++        bars = list(result.bars)
++        latest_ms = max(
++            (int(bar.open_time.timestamp() * 1000) for bar in bars),
++            default=None,
++        )
++        success_at = datetime.now(timezone.utc).isoformat()
++        # Candles e checkpoint compartilham a mesma transacao. Se houver crash
++        # antes do commit, ambos voltam; se repetir, UPSERT torna a coleta segura.
++        try:
++            with self.store.db.connect() as con:
++                con.execute("BEGIN IMMEDIATE")
++                old = con.execute(
++                    "SELECT last_open_time_ms FROM ingestion_checkpoints "
++                    "WHERE source=? AND symbol=? AND timeframe=?",
++                    (source, symbol, timeframe),
++                ).fetchone()
++                previous_ms = old[0] if old else None
++                checkpoint_ms = max(
++                    (value for value in (previous_ms, latest_ms) if value is not None),
++                    default=None,
++                )
++                persisted = self.store.save_in_connection(
++                    con, bars, source=source
++                )
++                con.execute(
++                    "INSERT INTO ingestion_checkpoints "
++                    "(source,symbol,timeframe,last_open_time_ms,last_success_at,received,accepted) "
++                    "VALUES (?,?,?,?,?,?,?) "
++                    "ON CONFLICT(source,symbol,timeframe) DO UPDATE SET "
++                    "last_open_time_ms=excluded.last_open_time_ms, "
++                    "last_success_at=excluded.last_success_at, "
++                    "received=excluded.received, accepted=excluded.accepted",
++                    (source, symbol, timeframe, checkpoint_ms, success_at,
++                     int(result.stats.get("received", 0)), len(bars)),
++                )
++        except StorageError:
++            raise
++        except Exception as exc:
++            raise StorageError(f"Falha ao persistir ingestao/checkpoint: {exc}") from exc
++
++        return IngestionReport(
++            source=source, symbol=symbol, timeframe=timeframe,
++            received=int(result.stats.get("received", 0)),
++            accepted=len(bars), rejected=int(result.stats.get("rejected", 0)),
++            persisted=persisted, retries=retries,
++            checkpoint_open_time_ms=checkpoint_ms,
++            last_success_at=success_at,
++            simulated=bool(result.stats.get("simulated", False)),
++        )
+diff --git a/investai_data/tests/test_fuzz_contracts.py b/investai_data/tests/test_fuzz_contracts.py
+new file mode 100644
+index 0000000..7642cf1
+--- /dev/null
++++ b/investai_data/tests/test_fuzz_contracts.py
+@@ -0,0 +1,65 @@
++"""Fuzz deterministico leve dos contratos de candles (sem dependencia externa)."""
++
++import random
++import sys
++import unittest
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
++
++from investai_data.provider import build_result
++from investai_data.validators import check_canonical
++
++BASE = {
++    "open_time_ms": 1_700_000_000_000,
++    "open": 100.0,
++    "high": 110.0,
++    "low": 95.0,
++    "close": 105.0,
++    "volume": 1000.0,
++}
++
++
++class TestCanonicalFuzz(unittest.TestCase):
++    def test_seeded_adversarial_values_never_escape_validator(self):
++        rng = random.Random(20261225)
++        atoms = [
++            None, True, False, "", "NaN", "1e309", [], {},
++            float("nan"), float("inf"), float("-inf"),
++            0, -1, 1, 1.5, 10 ** 5000,
++        ]
++        rows = []
++        for index in range(750):
++            row = dict(BASE)
++            for _ in range(rng.randint(1, 3)):
++                field = rng.choice(tuple(BASE))
++                row[field] = rng.choice(atoms)
++            if index % 7 == 0:
++                row["adjusted"] = rng.choice(atoms)
++            rows.append(row)
++
++        for index, row in enumerate(rows):
++            with self.subTest(index=index):
++                result = check_canonical(row)
++                self.assertTrue(result is None or isinstance(result, str))
++
++    def test_build_result_accounts_for_all_adversarial_rows(self):
++        rng = random.Random(77)
++        atoms = [None, True, "bad", [], {}, float("nan"), float("inf"), 10 ** 5000]
++        rows = []
++        for index in range(250):
++            row = dict(BASE, open_time_ms=BASE["open_time_ms"] + index * 3_600_000)
++            row[rng.choice(tuple(BASE))] = rng.choice(atoms)
++            rows.append(row)
++        result = build_result(
++            source="fuzz", rows=rows, symbol="BTCUSDT",
++            timeframe="1h", asset_class="CRYPTO",
++        )
++        self.assertEqual(result.stats["received"], len(rows))
++        self.assertEqual(result.stats["accepted"] + result.stats["rejected"], len(rows))
++        self.assertEqual(result.accepted, len(result.bars))
++        self.assertIsInstance(result.stats["reasons"], dict)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/investai_data/tests/test_ingest.py b/investai_data/tests/test_ingest.py
+new file mode 100644
+index 0000000..f877c78
+--- /dev/null
++++ b/investai_data/tests/test_ingest.py
+@@ -0,0 +1,184 @@
++import sys
++import tempfile
++import threading
++import unittest
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++from unittest.mock import patch
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
++
++from investai_core.errors import ProviderError, StorageError
++from investai_core.storage import Database
++from investai_data.candles import CandleStore
++from investai_data.ingest import IncrementalIngestor, RetryPolicy
++from investai_data.provider import MarketDataProvider, ProviderRegistry
++from investai_data.service import DataService
++
++UTC = timezone.utc
++BASE = datetime(2026, 12, 20, tzinfo=UTC)
++
++
++def row(hour, close=100.0):
++    return {
++        "open_time_ms": int((BASE + timedelta(hours=hour)).timestamp() * 1000),
++        "open": close, "high": close + 2, "low": close - 2,
++        "close": close, "volume": 10.0,
++    }
++
++
++class MemorySource(MarketDataProvider):
++    name = "memory"
++    asset_class = "CRYPTO"
++    simulated = True
++
++    def __init__(self, rows=None, failures=0, error="HTTP 503 temporario"):
++        self.rows = rows if rows is not None else [row(0), row(1), row(2)]
++        self.failures = failures
++        self.error = error
++        self.calls = 0
++        self.lock = threading.Lock()
++
++    def fetch_rows(self, symbol, timeframe, *, limit=100, end_time=None):
++        with self.lock:
++            self.calls += 1
++            if self.failures:
++                self.failures -= 1
++                raise ProviderError(self.error)
++        return self.rows[-limit:]
++
++
++class TestIncrementalIngestor(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.store = CandleStore(Database(Path(self.tmp.name) / "market.db"))
++        self.registry = ProviderRegistry()
++        self.source = MemorySource()
++        self.registry.register(self.source)
++        self.service = DataService(self.registry, self.store)
++        self.sleeps = []
++        self.ingestor = IncrementalIngestor(
++            self.service, sleep=self.sleeps.append, random_fn=lambda: 0.0
++        )
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def test_sync_persists_and_creates_checkpoint(self):
++        report = self.ingestor.sync("memory", "BTCUSDT", "1h", limit=10)
++        self.assertEqual((report.received, report.accepted, report.persisted), (3, 3, 3))
++        self.assertEqual(report.retries, 0)
++        checkpoint = self.ingestor.checkpoint("memory", "BTCUSDT", "1h")
++        self.assertEqual(checkpoint["last_open_time_ms"], report.checkpoint_open_time_ms)
++        self.assertEqual(self.store.count("BTCUSDT"), 3)
++
++    def test_repeated_sync_is_idempotent(self):
++        first = self.ingestor.sync("memory", "BTCUSDT", "1h")
++        second = self.ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertEqual(first.checkpoint_open_time_ms, second.checkpoint_open_time_ms)
++        self.assertEqual(self.store.count("BTCUSDT"), 3)
++        self.assertEqual(second.persisted, 3)  # UPSERT, not row-count delta
++
++    def test_checkpoint_never_moves_backwards(self):
++        self.ingestor.sync("memory", "BTCUSDT", "1h")
++        self.source.rows = [row(0)]
++        report = self.ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertEqual(report.checkpoint_open_time_ms, int((BASE + timedelta(hours=2)).timestamp() * 1000))
++
++    def test_retries_transient_provider_failure(self):
++        self.source.failures = 2
++        policy = RetryPolicy(max_attempts=3, base_delay_seconds=0.2,
++                             max_delay_seconds=1.0)
++        ingestor = IncrementalIngestor(
++            self.service, retry_policy=policy, sleep=self.sleeps.append,
++            random_fn=lambda: 0.0,
++        )
++        report = ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertEqual(report.retries, 2)
++        self.assertEqual(self.sleeps, [0.2, 0.4])
++
++    def test_does_not_retry_permanent_client_error(self):
++        self.source.failures = 3
++        self.source.error = "HTTP 400 symbol invalido"
++        with self.assertRaises(ProviderError):
++            self.ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertEqual(self.source.calls, 1)
++        self.assertIsNone(self.ingestor.checkpoint("memory", "BTCUSDT", "1h"))
++
++    def test_retry_exhaustion_keeps_checkpoint_absent(self):
++        self.source.failures = 5
++        with self.assertRaises(ProviderError):
++            self.ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertIsNone(self.ingestor.checkpoint("memory", "BTCUSDT", "1h"))
++
++    def test_candles_and_checkpoint_rollback_together(self):
++        with patch.object(self.store, "save_in_connection", side_effect=RuntimeError("disk failure")):
++            with self.assertRaises(StorageError):
++                self.ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertEqual(self.store.count("BTCUSDT"), 0)
++        self.assertIsNone(self.ingestor.checkpoint("memory", "BTCUSDT", "1h"))
++
++    def test_concurrent_sync_is_idempotent(self):
++        other = IncrementalIngestor(self.service)
++        barrier = threading.Barrier(2)
++        errors = []
++
++        def run(worker):
++            try:
++                barrier.wait(timeout=5)
++                worker.sync("memory", "BTCUSDT", "1h")
++            except Exception as exc:
++                errors.append(exc)
++
++        threads = [threading.Thread(target=run, args=(worker,))
++                   for worker in (self.ingestor, other)]
++        for thread in threads:
++            thread.start()
++        for thread in threads:
++            thread.join(timeout=10)
++        self.assertFalse(errors, errors)
++        self.assertEqual(self.store.count("BTCUSDT"), 3)
++        self.assertIsNotNone(self.ingestor.checkpoint("memory", "BTCUSDT", "1h"))
++
++    def test_rate_limit_applies_between_attempts(self):
++        clock = [0.0]
++        def monotonic():
++            return clock[0]
++        def sleep(seconds):
++            self.sleeps.append(seconds)
++            clock[0] += seconds
++        policy = RetryPolicy(max_attempts=2, base_delay_seconds=0,
++                             max_delay_seconds=0, min_interval_seconds=1.0)
++        self.source.failures = 1
++        ingestor = IncrementalIngestor(
++            self.service, retry_policy=policy, sleep=sleep,
++            monotonic=monotonic, random_fn=lambda: 0.0,
++        )
++        report = ingestor.sync("memory", "BTCUSDT", "1h")
++        self.assertEqual(report.retries, 1)
++        self.assertIn(1.0, self.sleeps)
++
++    def test_validates_arguments(self):
++        for limit in (True, 0, -1, 1.5, 10001):
++            with self.subTest(limit=limit), self.assertRaises(Exception):
++                self.ingestor.sync("memory", "BTCUSDT", "1h", limit=limit)
++        with self.assertRaises(Exception):
++            self.ingestor.sync("memory", "", "1h")
++        with self.assertRaises(Exception):
++            self.ingestor.sync(
++                "memory", "BTCUSDT", "1h",
++                end_time=datetime(2026, 12, 20),
++            )
++
++    def test_retry_policy_validation(self):
++        for kwargs in (
++            {"max_attempts": True}, {"max_attempts": 0},
++            {"base_delay_seconds": -1}, {"max_delay_seconds": float("nan")},
++            {"max_delay_seconds": 0.1, "base_delay_seconds": 0.2},
++        ):
++            with self.subTest(kwargs=kwargs), self.assertRaises(Exception):
++                RetryPolicy(**kwargs)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/investai_quant/README.md b/investai_quant/README.md
+index c9a11cf..2e4efd7 100644
+--- a/investai_quant/README.md
++++ b/investai_quant/README.md
+@@ -41,3 +41,28 @@ Runtime baseado na biblioteca padrão do Python. Na raiz do repositório:
+ ```bash
+ python -m pytest investai_quant/tests -q
+ ```
++
++## Backtest multiativo com caixa compartilhado
++
++`PortfolioBacktester` recebe um dicionario `simbolo -> Strategy` e outro
++`simbolo -> lista[Bar]`. As series precisam usar o mesmo timeframe, mas podem
++ter timestamps assincronos. O motor usa caixa compartilhado, reserva de
++colateral 1:1 para SHORT, limite de percentual por posicao, teto de exposicao bruta agregada, limite de numero
++de posicoes, prioridade deterministica por forca do sinal e stop por ativo.
++
++```python
++from investai_quant import PortfolioBacktester
++
++report = PortfolioBacktester(
++    initial_cash=10_000,
++    max_position_pct=20,
++    max_gross_exposure_pct=80,
++    max_positions=5,
++).run(strategies_by_symbol, bars_by_symbol, stop_percent=4.0)
++```
++
++Limites: custo/slippage e uniforme entre ativos; nao ha borrow/funding,
++liquidacao, profundidade, impacto, FX de conversao ou calendario de bolsa.
++Como a curva usa a uniao dos timestamps, metricas anualizadas podem ser
++enviesadas quando os mercados tem sessoes/feriados diferentes. Use o resultado
++como ferramenta de pesquisa, nao como prova de rentabilidade ou autorizacao.
+diff --git a/investai_quant/__init__.py b/investai_quant/__init__.py
+index 972b359..8d2d2f7 100644
+--- a/investai_quant/__init__.py
++++ b/investai_quant/__init__.py
+@@ -71,3 +71,10 @@ __all__ = [
+     "rsi",
+     "run_walkforward",
+ ]
++from investai_quant.portfolio_backtest import (
++    PortfolioBacktestReport,
++    PortfolioBacktester,
++    PortfolioTrade,
++)
++
++__all__ += ["PortfolioBacktestReport", "PortfolioBacktester", "PortfolioTrade"]
+diff --git a/investai_quant/portfolio_backtest.py b/investai_quant/portfolio_backtest.py
+new file mode 100644
+index 0000000..e903856
+--- /dev/null
++++ b/investai_quant/portfolio_backtest.py
+@@ -0,0 +1,408 @@
++"""Backtest multiativo com caixa compartilhado e alocacao deterministica.
++
++O motor trabalha com um timeframe comum, barras assincronas em calendario
++(uniao dos timestamps), caixa sem alavancagem e reserva 1:1 para SHORT.
++Nao modela borrow, funding, liquidacao, impacto de mercado ou custos por venue.
++"""
++
++from dataclasses import dataclass, field
++from datetime import datetime
++from math import isfinite
++from numbers import Real
++
++from investai_core.contracts import Bar
++from investai_core.ids import config_hash
++from investai_quant.costs import CostModel
++from investai_quant.metrics import compute_metrics
++from investai_quant.strategies import Signal, Strategy
++
++
++@dataclass(frozen=True)
++class PortfolioTrade:
++    symbol: str
++    entry_time: datetime
++    exit_time: datetime
++    side: str
++    entry_price: float
++    exit_price: float
++    quantity: float
++    fees: float
++    net_pnl: float
++    exit_reason: str
++
++    def to_dict(self):
++        return {
++            "symbol": self.symbol,
++            "entry_time": self.entry_time.isoformat(),
++            "exit_time": self.exit_time.isoformat(),
++            "side": self.side,
++            "entry_price": self.entry_price,
++            "exit_price": self.exit_price,
++            "quantity": self.quantity,
++            "fees": self.fees,
++            "net_pnl": self.net_pnl,
++            "exit_reason": self.exit_reason,
++        }
++
++
++@dataclass
++class PortfolioBacktestReport:
++    strategies: dict
++    symbols: list
++    timeframe: str
++    initial_cash: float
++    final_equity: float
++    trades: list
++    equity_curve: list
++    metrics: dict
++    cost_model: dict
++    max_position_pct: float
++    max_gross_exposure_pct: float
++    max_positions: int
++    config_hash: str
++    warnings: list = field(default_factory=list)
++
++    def to_dict(self):
++        return {
++            "strategies": dict(self.strategies),
++            "symbols": list(self.symbols),
++            "timeframe": self.timeframe,
++            "initial_cash": self.initial_cash,
++            "final_equity": self.final_equity,
++            "trades": [trade.to_dict() for trade in self.trades],
++            "equity_curve": [[when.isoformat(), value]
++                             for when, value in self.equity_curve],
++            "metrics": self.metrics,
++            "cost_model": dict(self.cost_model),
++            "max_position_pct": self.max_position_pct,
++            "max_gross_exposure_pct": self.max_gross_exposure_pct,
++            "max_positions": self.max_positions,
++            "config_hash": self.config_hash,
++            "warnings": list(self.warnings),
++        }
++
++
++@dataclass
++class _Position:
++    symbol: str
++    entry_time: datetime
++    entry_price: float
++    quantity: float
++    entry_fee: float
++    stop_price: float | None
++    side: str
++
++    @property
++    def notional(self):
++        return self.entry_price * self.quantity
++
++
++class PortfolioBacktester:
++    """Executa varias estrategias sobre um caixa compartilhado.
++
++    No mesmo timestamp, fecha posicoes existentes antes de abrir novas.
++    Novas entradas recebem orcamento igual, limitado por `max_position_pct`;
++    desempate de prioridade usa forca do sinal e depois simbolo.
++    """
++
++    def __init__(self, cost_model: CostModel | None = None,
++                 initial_cash: float = 10_000.0, *,
++                 max_position_pct: float = 25.0,
++                 max_gross_exposure_pct: float = 100.0,
++                 max_positions: int = 4):
++        self.cost_model = cost_model or CostModel()
++        self.initial_cash = self._number("initial_cash", initial_cash)
++        self.max_position_pct = self._number("max_position_pct", max_position_pct)
++        self.max_gross_exposure_pct = self._number(
++            "max_gross_exposure_pct", max_gross_exposure_pct
++        )
++        if self.initial_cash <= 0:
++            raise ValueError("initial_cash deve ser positivo")
++        if not 0 < self.max_position_pct <= 100:
++            raise ValueError("max_position_pct deve estar em (0, 100]")
++        if not 0 < self.max_gross_exposure_pct <= 100:
++            raise ValueError("max_gross_exposure_pct deve estar em (0, 100]")
++        if (isinstance(max_positions, bool) or not isinstance(max_positions, int)
++                or max_positions < 1):
++            raise ValueError("max_positions deve ser inteiro >= 1")
++        self.max_positions = max_positions
++
++    @staticmethod
++    def _number(name, value):
++        if isinstance(value, bool) or not isinstance(value, Real):
++            raise ValueError(f"{name} deve ser numerico e finito")
++        try:
++            result = float(value)
++        except (OverflowError, TypeError, ValueError):
++            raise ValueError(f"{name} deve ser finito") from None
++        if not isfinite(result):
++            raise ValueError(f"{name} deve ser finito")
++        return result
++
++    @classmethod
++    def _validate_inputs(cls, strategies, bars_by_symbol):
++        if not isinstance(strategies, dict) or not strategies:
++            raise ValueError("strategies deve ser dict nao-vazio")
++        if not isinstance(bars_by_symbol, dict) or not bars_by_symbol:
++            raise ValueError("bars_by_symbol deve ser dict nao-vazio")
++        if set(strategies) != set(bars_by_symbol):
++            raise ValueError("strategies e bars_by_symbol devem ter as mesmas chaves")
++        timeframe = None
++        normalized = {}
++        for symbol in sorted(bars_by_symbol):
++            if not isinstance(symbol, str) or not symbol.strip():
++                raise ValueError("simbolo invalido")
++            strategy = strategies[symbol]
++            if not isinstance(strategy, Strategy):
++                raise ValueError(f"strategy de {symbol} deve implementar Strategy")
++            bars = bars_by_symbol[symbol]
++            if not isinstance(bars, (list, tuple)) or not bars:
++                raise ValueError(f"serie vazia/invalida para {symbol}")
++            previous = None
++            checked = list(bars)
++            for index, bar in enumerate(checked):
++                if not isinstance(bar, Bar) or bar.symbol != symbol:
++                    raise ValueError(f"barra {index} nao pertence a {symbol}")
++                if previous is not None and bar.open_time <= previous:
++                    raise ValueError(f"barras de {symbol} fora de ordem/duplicadas")
++                if timeframe is None:
++                    timeframe = bar.timeframe
++                elif bar.timeframe != timeframe:
++                    raise ValueError("todos os ativos devem usar o mesmo timeframe")
++                previous = bar.open_time
++            normalized[symbol] = checked
++        return normalized, timeframe
++
++    def _quantity_for_budget(self, budget, price):
++        """Maior quantidade cuja garantia + taxa cabe no orcamento."""
++        if budget <= self.cost_model.min_fee:
++            return 0.0
++        low, high = 0.0, budget / price
++        for _ in range(80):
++            mid = (low + high) / 2.0
++            notional = mid * price
++            total = notional + self.cost_model.fee(notional)
++            if total <= budget:
++                low = mid
++            else:
++                high = mid
++        return low
++
++    def _close(self, position, raw_price, when, reason, cash):
++        fill = (self.cost_model.effective_sell_price(raw_price)
++                if position.side == "LONG"
++                else self.cost_model.effective_buy_price(raw_price))
++        exit_notional = position.quantity * fill
++        exit_fee = self.cost_model.fee(exit_notional)
++        if position.side == "LONG":
++            gross = exit_notional - position.notional
++            returned = exit_notional - exit_fee
++        else:
++            gross = position.notional - exit_notional
++            returned = position.notional + gross - exit_fee
++        trade = PortfolioTrade(
++            symbol=position.symbol, entry_time=position.entry_time,
++            exit_time=when, side=position.side,
++            entry_price=position.entry_price, exit_price=fill,
++            quantity=position.quantity,
++            fees=position.entry_fee + exit_fee,
++            net_pnl=gross - position.entry_fee - exit_fee,
++            exit_reason=reason,
++        )
++        return cash + returned, trade
++
++    def run(self, strategies: dict, bars_by_symbol: dict, *,
++            stop_percent: float | None = None) -> PortfolioBacktestReport:
++        series, timeframe = self._validate_inputs(strategies, bars_by_symbol)
++        if stop_percent is not None:
++            stop_percent = self._number("stop_percent", stop_percent)
++            if not 0 < stop_percent < 100:
++                raise ValueError("stop_percent deve estar entre 0 e 100")
++
++        by_time = {}
++        for symbol, bars in series.items():
++            for index, bar in enumerate(bars):
++                by_time.setdefault(bar.open_time, {})[symbol] = (index, bar)
++        timestamps = sorted(by_time)
++        positions = {}
++        last_prices = {}
++        histories = {symbol: [] for symbol in series}
++        cash = self.initial_cash
++        trades = []
++        equity_curve = []
++        warnings = [
++            "SHORT usa colateral 1:1; borrow/funding/liquidacao nao modelados",
++            "Modelo de custos uniforme; slippage/impacto e liquidez por ativo nao modelados",
++            "Amostragem usa uniao de timestamps; metricas anualizadas assumem "
++            "passo regular e podem ser enviesadas em mercados assincronos/feriados",
++        ]
++
++        for when in timestamps:
++            current = by_time[when]
++            signals = {}
++            closed_this_bar = set()
++
++            # Atualiza historicos e precos antes de avaliar, sem expor barras futuras.
++            for symbol in sorted(current):
++                index, bar = current[symbol]
++                histories[symbol].append(bar)
++                last_prices[symbol] = bar.close
++
++            # Stops intrabar e gaps: sempre processados antes de sinais.
++            for symbol in sorted(list(positions)):
++                if symbol not in current:
++                    continue
++                _, bar = current[symbol]
++                position = positions[symbol]
++                stop = position.stop_price
++                hit = stop is not None and (
++                    bar.low <= stop if position.side == "LONG"
++                    else bar.high >= stop
++                )
++                if hit:
++                    raw_fill = (min(stop, bar.open) if position.side == "LONG"
++                                else max(stop, bar.open))
++                    cash, trade = self._close(position, raw_fill, when, "STOP", cash)
++                    trades.append(trade)
++                    del positions[symbol]
++                    closed_this_bar.add(symbol)
++
++            # Sinais usam apenas o historico acumulado daquele ativo.
++            for symbol in sorted(current):
++                signal = strategies[symbol].evaluate(
++                    histories[symbol], len(histories[symbol]) - 1
++                )
++                if not isinstance(signal, Signal):
++                    raise ValueError(f"Strategy de {symbol} nao retornou Signal")
++                strength = self._number(f"signal[{symbol}].strength", signal.strength)
++                if not 0 <= strength <= 100:
++                    raise ValueError(f"Forca do sinal de {symbol} deve estar entre 0 e 100")
++                signals[symbol] = signal
++
++            # Saidas por sinal antes de novas entradas.
++            for symbol in sorted(list(positions)):
++                if symbol not in current:
++                    continue
++                signal = signals[symbol]
++                position = positions[symbol]
++                if signal.action == "FLAT" or signal.action != position.side:
++                    cash, trade = self._close(
++                        position, current[symbol][1].close, when, "SIGNAL", cash
++                    )
++                    trades.append(trade)
++                    del positions[symbol]
++                    closed_this_bar.add(symbol)
++
++            candidates = []
++            for symbol, signal in signals.items():
++                index, bar = current[symbol]
++                if (symbol not in positions and symbol not in closed_this_bar
++                        and signal.action in ("LONG", "SHORT")
++                        and index < len(series[symbol]) - 1):
++                    candidates.append((symbol, signal, bar))
++            candidates.sort(key=lambda item: (-item[1].strength, item[0]))
++            slots = max(0, self.max_positions - len(positions))
++            selected = candidates[:slots]
++
++            for offset, (symbol, signal, bar) in enumerate(selected):
++                remaining = len(selected) - offset
++                equity_before = cash
++                for open_symbol, open_position in positions.items():
++                    mark = last_prices[open_symbol]
++                    if open_position.side == "LONG":
++                        equity_before += open_position.quantity * mark
++                    else:
++                        equity_before += open_position.notional + (
++                            open_position.entry_price - mark
++                        ) * open_position.quantity
++                allocation_cap = equity_before * self.max_position_pct / 100.0
++                current_gross = sum(
++                    open_position.quantity * last_prices[open_symbol]
++                    for open_symbol, open_position in positions.items()
++                )
++                gross_cap = (
++                    equity_before * self.max_gross_exposure_pct / 100.0
++                    - current_gross
++                )
++                budget = min(cash / remaining, allocation_cap, max(0.0, gross_cap))
++                side = signal.action
++                entry = (self.cost_model.effective_buy_price(bar.close)
++                         if side == "LONG"
++                         else self.cost_model.effective_sell_price(bar.close))
++                quantity = self._quantity_for_budget(budget, entry)
++                if quantity <= 0:
++                    continue
++                notional = quantity * entry
++                entry_fee = self.cost_model.fee(notional)
++                required = notional + entry_fee
++                if required > cash + max(1e-10, abs(cash) * 1e-12):
++                    continue
++                stop = None
++                if stop_percent is not None:
++                    stop = (entry * (1 - stop_percent / 100.0)
++                            if side == "LONG"
++                            else entry * (1 + stop_percent / 100.0))
++                positions[symbol] = _Position(
++                    symbol=symbol, entry_time=when, entry_price=entry,
++                    quantity=quantity, entry_fee=entry_fee,
++                    stop_price=stop, side=side,
++                )
++                cash -= required
++                if cash < 0 and cash > -1e-8:
++                    cash = 0.0
++
++            # Ativo chega ao fim de sua amostra: encerra no ultimo close disponivel.
++            for symbol in sorted(list(positions)):
++                if symbol in current and current[symbol][0] == len(series[symbol]) - 1:
++                    cash, trade = self._close(
++                        positions[symbol], current[symbol][1].close,
++                        when, "END", cash,
++                    )
++                    trades.append(trade)
++                    del positions[symbol]
++
++            equity = cash
++            for symbol, position in positions.items():
++                mark = last_prices[symbol]
++                if position.side == "LONG":
++                    equity += position.quantity * mark
++                else:
++                    equity += position.notional + (
++                        position.entry_price - mark
++                    ) * position.quantity
++            if not isfinite(equity):
++                raise ValueError("equity da carteira excedeu faixa numerica")
++            equity_curve.append((when, equity))
++            if cash < 0 and not any("SHORT_LOSS_EXCEEDS_COLLATERAL" in item for item in warnings):
++                warnings.append(
++                    "SHORT_LOSS_EXCEEDS_COLLATERAL: perdas de short excederam "
++                    "o colateral reservado; liquidacao nao modelada"
++                )
++
++        final_equity = equity_curve[-1][1]
++        values = [value for _, value in equity_curve]
++        metrics = compute_metrics(trades, values, self.initial_cash, timeframe)
++        strategy_names = {symbol: strategy.name
++                          for symbol, strategy in strategies.items()}
++        config = {
++            "strategies": strategy_names,
++            "symbols": sorted(series),
++            "timeframe": timeframe,
++            "stop_percent": stop_percent,
++            "max_position_pct": self.max_position_pct,
++            "max_gross_exposure_pct": self.max_gross_exposure_pct,
++            "max_positions": self.max_positions,
++            "cost_model": self.cost_model.to_dict(),
++            "initial_cash": self.initial_cash,
++        }
++        return PortfolioBacktestReport(
++            strategies=strategy_names, symbols=sorted(series),
++            timeframe=timeframe, initial_cash=self.initial_cash,
++            final_equity=final_equity, trades=trades,
++            equity_curve=equity_curve, metrics=metrics,
++            cost_model=self.cost_model.to_dict(),
++            max_position_pct=self.max_position_pct,
++            max_gross_exposure_pct=self.max_gross_exposure_pct,
++            max_positions=self.max_positions,
++            config_hash=config_hash(config), warnings=warnings,
++        )
+diff --git a/investai_quant/tests/test_portfolio_backtest.py b/investai_quant/tests/test_portfolio_backtest.py
+new file mode 100644
+index 0000000..894f414
+--- /dev/null
++++ b/investai_quant/tests/test_portfolio_backtest.py
+@@ -0,0 +1,203 @@
++import sys
++import unittest
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
++
++from investai_core.contracts import Bar
++from investai_quant.costs import CostModel
++from investai_quant.portfolio_backtest import PortfolioBacktester
++from investai_quant.strategies import Signal, Strategy
++
++UTC = timezone.utc
++START = datetime(2026, 12, 1, tzinfo=UTC)
++ZERO_COST = CostModel(maker_fee=0, taker_fee=0, slippage=0)
++
++
++def make_bars(symbol, closes, highs=None, lows=None):
++    highs = highs or [value + 2 for value in closes]
++    lows = lows or [value - 2 for value in closes]
++    result = []
++    for index, (close, high, low) in enumerate(zip(closes, highs, lows)):
++        open_price = closes[index - 1] if index else close
++        result.append(Bar(
++            symbol=symbol, timeframe="1h",
++            open_time=START + timedelta(hours=index),
++            open=open_price, high=max(high, open_price, close),
++            low=min(low, open_price, close), close=close, volume=100,
++        ))
++    return result
++
++
++class ScriptedStrategy(Strategy):
++    min_bars = 1
++    def __init__(self, name, actions, strength=80):
++        self.name = name
++        self.actions = actions
++        self.strength = strength
++    def evaluate(self, bars, index=None):
++        i = len(bars) - 1 if index is None else index
++        action = self.actions[min(i, len(self.actions) - 1)]
++        return Signal(action, self.strength, {"status": "TEST"})
++
++
++class TestPortfolioBacktester(unittest.TestCase):
++    def test_shared_cash_opens_multiple_assets_and_closes_them(self):
++        data = {
++            "AAA": make_bars("AAA", [100, 110]),
++            "BBB": make_bars("BBB", [100, 90]),
++        }
++        strategies = {
++            "AAA": ScriptedStrategy("aaa", ["LONG", "FLAT"]),
++            "BBB": ScriptedStrategy("bbb", ["LONG", "FLAT"]),
++        }
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=50, max_positions=2,
++        ).run(strategies, data)
++        self.assertEqual(len(report.trades), 2)
++        self.assertEqual({trade.symbol for trade in report.trades}, {"AAA", "BBB"})
++        self.assertAlmostEqual(sum(t.quantity * t.entry_price for t in report.trades), 1000)
++        self.assertAlmostEqual(report.final_equity, 1000)
++
++    def test_single_asset_respects_position_cap_and_shared_cash_reserve(self):
++        data = {"AAA": make_bars("AAA", [100, 120])}
++        strategies = {"AAA": ScriptedStrategy("aaa", ["LONG", "FLAT"])}
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=25, max_positions=4,
++        ).run(strategies, data)
++        self.assertAlmostEqual(report.trades[0].quantity * 100, 250)
++        self.assertAlmostEqual(report.final_equity, 1050)
++
++    def test_candidate_priority_and_max_positions_are_deterministic(self):
++        data = {name: make_bars(name, [100, 100]) for name in ("AAA", "BBB", "CCC")}
++        strategies = {
++            "AAA": ScriptedStrategy("aaa", ["LONG", "FLAT"], 50),
++            "BBB": ScriptedStrategy("bbb", ["LONG", "FLAT"], 90),
++            "CCC": ScriptedStrategy("ccc", ["LONG", "FLAT"], 70),
++        }
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=40, max_positions=2,
++        ).run(strategies, data)
++        self.assertEqual({t.symbol for t in report.trades}, {"BBB", "CCC"})
++
++    def test_gross_exposure_cap_limits_all_positions_together(self):
++        data = {name: make_bars(name, [100, 100])
++                for name in ("AAA", "BBB", "CCC")}
++        strategies = {
++            name: ScriptedStrategy(name.lower(), ["LONG", "FLAT"])
++            for name in data
++        }
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=50,
++            max_gross_exposure_pct=60, max_positions=4,
++        ).run(strategies, data)
++        gross = sum(t.quantity * t.entry_price for t in report.trades)
++        self.assertAlmostEqual(gross, 600, places=6)
++        self.assertEqual(report.max_gross_exposure_pct, 60)
++
++    def test_market_ending_earlier_is_closed_on_its_last_bar(self):
++        data = {
++            "AAA": make_bars("AAA", [100, 101, 102]),
++            "BBB": make_bars("BBB", [100, 105]),
++        }
++        strategies = {
++            "AAA": ScriptedStrategy("aaa", ["FLAT", "FLAT", "FLAT"]),
++            "BBB": ScriptedStrategy("bbb", ["LONG", "LONG"]),
++        }
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=30, max_positions=2,
++        ).run(strategies, data)
++        trade = next(t for t in report.trades if t.symbol == "BBB")
++        self.assertEqual(trade.exit_reason, "END")
++        self.assertEqual(trade.exit_time, START + timedelta(hours=1))
++
++    def test_costs_are_charged_on_both_sides(self):
++        costs = CostModel(maker_fee=0.01, taker_fee=0.01, slippage=0.01)
++        data = {"AAA": make_bars("AAA", [100, 100])}
++        strategies = {"AAA": ScriptedStrategy("aaa", ["LONG", "FLAT"])}
++        report = PortfolioBacktester(
++            costs, 1000, max_position_pct=50,
++        ).run(strategies, data)
++        self.assertGreater(report.trades[0].fees, 0)
++        self.assertLess(report.final_equity, 1000)
++
++    def test_short_uses_shared_collateral_and_records_direction(self):
++        data = {"AAA": make_bars("AAA", [100, 80])}
++        strategies = {"AAA": ScriptedStrategy("aaa", ["SHORT", "FLAT"])}
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=50,
++        ).run(strategies, data)
++        self.assertEqual(report.trades[0].side, "SHORT")
++        self.assertAlmostEqual(report.trades[0].net_pnl, 100)
++        self.assertAlmostEqual(report.final_equity, 1100)
++
++    def test_stop_executes_before_signal(self):
++        data = {"AAA": make_bars("AAA", [100, 90], highs=[102, 92], lows=[98, 88])}
++        strategies = {"AAA": ScriptedStrategy("aaa", ["LONG", "LONG"])}
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=50,
++        ).run(strategies, data, stop_percent=5)
++        self.assertEqual(report.trades[0].exit_reason, "STOP")
++        self.assertAlmostEqual(report.trades[0].exit_price, 95)
++
++    def test_asynchronous_timestamps_mark_other_asset_at_last_close(self):
++        aaa = make_bars("AAA", [100, 110, 120])
++        bbb = [make_bars("BBB", [100, 105])[0],
++               Bar("BBB", "1h", START + timedelta(hours=2),
++                   105, 107, 103, 106, 100)]
++        data = {"AAA": aaa, "BBB": bbb}
++        strategies = {
++            "AAA": ScriptedStrategy("aaa", ["LONG", "FLAT", "FLAT"]),
++            "BBB": ScriptedStrategy("bbb", ["LONG", "FLAT"]),
++        }
++        report = PortfolioBacktester(
++            ZERO_COST, 1000, max_position_pct=30, max_positions=2,
++        ).run(strategies, data)
++        self.assertEqual(len(report.equity_curve), 3)
++        self.assertEqual(report.equity_curve[-1][0], START + timedelta(hours=2))
++        self.assertTrue(all(value > 0 for _, value in report.equity_curve))
++
++    def test_rejects_mixed_timeframes_and_key_mismatch(self):
++        bars = make_bars("AAA", [100, 101])
++        mixed = [bars[0], Bar("AAA", "5m", bars[1].open_time,
++                             100, 102, 99, 101, 10)]
++        strategy = {"AAA": ScriptedStrategy("aaa", ["FLAT"])}
++        with self.assertRaises(ValueError):
++            PortfolioBacktester().run(strategy, {"AAA": mixed})
++        with self.assertRaises(ValueError):
++            PortfolioBacktester().run(strategy, {"BBB": bars})
++
++    def test_rejects_non_finite_or_out_of_range_signal_strength(self):
++        class BadStrength(Strategy):
++            name = "bad_strength"
++            min_bars = 1
++            def evaluate(self, bars, index=None):
++                return Signal("LONG", float("nan"))
++        data = {"AAA": make_bars("AAA", [100, 101])}
++        with self.assertRaises(ValueError):
++            PortfolioBacktester(ZERO_COST, 1000).run(
++                {"AAA": BadStrength()}, data
++            )
++
++    def test_rejects_invalid_portfolio_limits(self):
++        for kwargs in (
++            {"max_position_pct": 0}, {"max_position_pct": 101},
++            {"max_gross_exposure_pct": 0}, {"max_gross_exposure_pct": 101},
++            {"max_positions": 0}, {"max_positions": True},
++        ):
++            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
++                PortfolioBacktester(**kwargs)
++
++    def test_report_is_serializable_and_has_config_hash(self):
++        data = {"AAA": make_bars("AAA", [100, 100])}
++        strategies = {"AAA": ScriptedStrategy("aaa", ["LONG", "FLAT"])}
++        report = PortfolioBacktester(ZERO_COST, 1000).run(strategies, data)
++        payload = report.to_dict()
++        self.assertTrue(payload["config_hash"])
++        self.assertEqual(payload["symbols"], ["AAA"])
++        self.assertIn("metrics", payload)
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/investai_risk/README.md b/investai_risk/README.md
+index 1111474..b09916c 100644
+--- a/investai_risk/README.md
++++ b/investai_risk/README.md
+@@ -8,7 +8,7 @@ Camada de risco consultiva e de pré-flight. O Risk Gate obrigatório de abertur
+ |---|---|
+ | `authorization.py` | Fachada que delega autorização HMAC ao Risk Manager legado e verifica parâmetros de risco |
+ | `exposure.py` | Exposição, concentração, posições sem stop e risco agregado somente leitura |
+-| `portfolio.py` | Pré-flight com posições, notional e risco pendentes; concentração e limites de carteira |
++| `portfolio.py` | Pré-flight com posições, notional e risco pendentes; concentração por símbolo, classe, setor, moeda e fator |
+ | `sizing.py` | Sugestões de quantidade por ATR, volatilidade e Kelly; não substituem o dimensionamento do gate |
+ | `audit.py` | Log de auditoria com cadeia de hash e gravações serializadas |
+ | `stress.py` | Cenários hipotéticos LONG/SHORT por ativo, com fallback explícito `*` e detecção de capital comprometido |
+@@ -56,3 +56,33 @@ Os limites adicionais são avaliados em pré-flight; para uma política de produ
+ ```bash
+ python -m pytest investai_risk/tests -q
+ ```
++
++## Concentracao por classe, setor, moeda e fator
++
++`PortfolioLimits` aceita limites opcionais por grupo. Os percentuais de
++classe/setor/moeda sao calculados sobre o notional bruto total; fator usa
++`notional * abs(beta)` dividido pelo notional bruto total. Os metadados devem
++ser fornecidos explicitamente por simbolo — o pacote nao inventa setor, moeda
++ou beta e bloqueia o pre-flight quando um metadado exigido estiver ausente.
++
++```python
++limits = PortfolioLimits(
++    max_concentration_percent=40,
++    max_by_asset_class_percent={"CRYPTO": 50, "ETF": 80},
++    max_by_sector_percent={"TECH": 35},
++    max_by_currency_percent={"USD": 70},
++    max_by_factor_percent={"MARKET": 60},
++)
++manager = PortfolioRiskManager(limits)
++report = manager.check(engine, metadata_by_symbol={
++    "BTCUSDT": {
++        "asset_class": "CRYPTO", "sector": "DIGITAL_ASSETS",
++        "currency": "USD", "factors": {"MARKET": 1.0},
++    },
++})
++```
++
++A checagem continua sendo read-only/pre-flight e nao e chamada automaticamente
++pelo `SimulationEngine`. Para enforce transacional em producao, os metadados,
++limites e a abertura teriam de ser verificados dentro da mesma transacao do
++motor, com fonte de metadados versionada e testes de corrida.
+diff --git a/investai_risk/portfolio.py b/investai_risk/portfolio.py
+index e82fa34..04480b7 100644
+--- a/investai_risk/portfolio.py
++++ b/investai_risk/portfolio.py
+@@ -7,9 +7,11 @@ simbolo. A violacao gera RiskBlockedError — a MESMA classe legada
+ (importada, nao redefinida) — e o gate continua sendo o arbitro final.
+ """
+ 
+-from dataclasses import dataclass
++from dataclasses import dataclass, field
+ from math import isfinite
+ from numbers import Real
++from collections.abc import Mapping
++from types import MappingProxyType
+ 
+ from investai_risk.exposure import ExposureCalculator
+ 
+@@ -27,6 +29,10 @@ class PortfolioLimits:
+     max_open_positions: int = 5
+     max_concentration_percent: float = 40.0
+     max_open_risk_percent: float = 2.0
++    max_by_asset_class_percent: Mapping[str, float] = field(default_factory=dict)
++    max_by_sector_percent: Mapping[str, float] = field(default_factory=dict)
++    max_by_currency_percent: Mapping[str, float] = field(default_factory=dict)
++    max_by_factor_percent: Mapping[str, float] = field(default_factory=dict)
+ 
+     def __post_init__(self):
+         if (isinstance(self.max_open_positions, bool)
+@@ -45,6 +51,27 @@ class PortfolioLimits:
+                 finite = False
+             if not finite or not 0 < value <= 100:
+                 raise ValueError(f"{name} deve estar em (0, 100]")
++        for field_name in (
++            "max_by_asset_class_percent", "max_by_sector_percent",
++            "max_by_currency_percent", "max_by_factor_percent",
++        ):
++            raw = getattr(self, field_name)
++            if not isinstance(raw, Mapping):
++                raise ValueError(f"{field_name} deve ser um mapeamento")
++            normalized = {}
++            for key, value in raw.items():
++                if not isinstance(key, str) or not key.strip():
++                    raise ValueError(f"chave invalida em {field_name}")
++                if isinstance(value, bool) or not isinstance(value, Real):
++                    raise ValueError(f"limite invalido em {field_name}[{key}]")
++                try:
++                    number = float(value)
++                except (OverflowError, TypeError, ValueError):
++                    raise ValueError(f"limite nao-finito em {field_name}[{key}]") from None
++                if not isfinite(number) or not 0 <= number <= 100:
++                    raise ValueError(f"limite deve estar em [0, 100] em {field_name}[{key}]")
++                normalized[key.strip().upper()] = number
++            object.__setattr__(self, field_name, MappingProxyType(normalized))
+ 
+ 
+ @dataclass(frozen=True)
+@@ -54,6 +81,7 @@ class PortfolioRiskReport:
+     position_count: int
+     total_exposure: float
+     open_risk: float | None
++    group_exposures: tuple = ()
+ 
+     def raise_if_violated(self) -> None:
+         if not self.ok:
+@@ -74,7 +102,9 @@ class PortfolioRiskManager:
+     def check(self, engine, pending_opens: int = 0,
+               pending_notional: float = 0.0,
+               pending_symbol: str | None = None,
+-              pending_risk: float = 0.0) -> PortfolioRiskReport:
++              pending_risk: float = 0.0,
++              metadata_by_symbol: Mapping[str, Mapping] | None = None
++              ) -> PortfolioRiskReport:
+         """Avalia limites incluindo uma abertura PENDENTE (pre-flight).
+ 
+         `pending_*` representa a operacao que prestes a ocorrer: sem
+@@ -160,6 +190,106 @@ class PortfolioRiskManager:
+                     f"{self.limits.max_concentration_percent}%"
+                 )
+ 
++        # Concentracao por classe/setor/moeda/fator exige metadados explicitos.
++        # Sem metadado nao inferimos exposicao: falhamos fechado quando o limite
++        # correspondente foi configurado. Fatores usam beta absoluto ponderado
++        # pelo notional, dividido pelo notional total da carteira.
++        dimension_limits = {
++            "asset_class": self.limits.max_by_asset_class_percent,
++            "sector": self.limits.max_by_sector_percent,
++            "currency": self.limits.max_by_currency_percent,
++            "factor": self.limits.max_by_factor_percent,
++        }
++        group_totals = {dimension: {} for dimension, limits in dimension_limits.items()
++                        if limits}
++        group_exposures = []
++        if group_totals:
++            all_positions = list(engine.list_open_positions())
++            if pending_notional > 0:
++                all_positions.append({
++                    "asset": pending_symbol, "entry_price": pending_notional,
++                    "quantity": 1.0,
++                })
++            normalized_metadata = {}
++            if metadata_by_symbol is not None:
++                if not isinstance(metadata_by_symbol, Mapping):
++                    raise ValueError("metadata_by_symbol deve ser um mapeamento")
++                for raw_symbol, metadata_value in metadata_by_symbol.items():
++                    if not isinstance(raw_symbol, str) or not raw_symbol.strip():
++                        raise ValueError("chave de simbolo invalida em metadata_by_symbol")
++                    key = raw_symbol.strip().upper()
++                    if key in normalized_metadata:
++                        raise ValueError(f"metadado duplicado para simbolo {key}")
++                    normalized_metadata[key] = metadata_value
++            if all_positions and metadata_by_symbol is None:
++                raise ValueError("metadata_by_symbol obrigatorio para limites por grupo")
++            for position in all_positions:
++                raw_symbol = _symbol_of(position)
++                symbol = raw_symbol.strip().upper() if isinstance(raw_symbol, str) else raw_symbol
++                metadata = normalized_metadata.get(symbol)
++                if not isinstance(metadata, Mapping):
++                    violations.append(f"METADADO_AUSENTE[{symbol}]")
++                    continue
++                notional = abs(
++                    _finite_field(position, "entry_price")
++                    * _finite_field(position, "quantity")
++                )
++                for dimension, limits in dimension_limits.items():
++                    if not limits:
++                        continue
++                    if dimension == "factor":
++                        factors = metadata.get("factors")
++                        if not isinstance(factors, Mapping):
++                            violations.append(f"METADADO_AUSENTE[{symbol}]:factors")
++                            continue
++                        for factor, maximum in limits.items():
++                            if factor not in factors:
++                                violations.append(
++                                    f"METADADO_AUSENTE[{symbol}]:factor[{factor}]"
++                                )
++                                continue
++                            loading = factors[factor]
++                            if isinstance(loading, bool) or not isinstance(loading, Real):
++                                raise ValueError(f"loading de fator invalido: {symbol}/{factor}")
++                            try:
++                                loading = float(loading)
++                            except (OverflowError, TypeError, ValueError):
++                                raise ValueError(f"loading nao-finito: {symbol}/{factor}") from None
++                            if not isfinite(loading):
++                                raise ValueError(f"loading nao-finito: {symbol}/{factor}")
++                            group_totals[dimension][factor] = (
++                                group_totals[dimension].get(factor, 0.0)
++                                + notional * abs(loading)
++                            )
++                    else:
++                        raw_value = metadata.get(dimension)
++                        if not isinstance(raw_value, str) or not raw_value.strip():
++                            violations.append(f"METADADO_AUSENTE[{symbol}]:{dimension}")
++                            continue
++                        group = raw_value.strip().upper()
++                        if group not in limits:
++                            violations.append(
++                                f"LIMITE_AUSENTE[{dimension.upper()}:{group}]"
++                            )
++                            continue
++                        group_totals[dimension][group] = (
++                            group_totals[dimension].get(group, 0.0) + notional
++                        )
++
++            for dimension, totals in group_totals.items():
++                limits = dimension_limits[dimension]
++                for group, exposure in sorted(totals.items()):
++                    percent = exposure / total_pending * 100.0 if total_pending else 0.0
++                    if not isfinite(percent):
++                        raise ValueError(f"exposicao de grupo nao-finita: {dimension}/{group}")
++                    group_exposures.append((dimension, group, percent))
++                    maximum = limits.get(group)
++                    if maximum is not None and percent > maximum:
++                        violations.append(
++                            f"CONCENTRACAO_{dimension.upper()}[{group}]: "
++                            f"{percent:.2f}% > {maximum:.2f}%"
++                        )
++
+         open_risk = (
+             report.open_risk + float(pending_risk)
+             if report.open_risk is not None else None
+@@ -192,12 +322,14 @@ class PortfolioRiskManager:
+             position_count=effective_count,
+             total_exposure=total_pending,
+             open_risk=open_risk,
++            group_exposures=tuple(group_exposures),
+         )
+ 
+     def require_no_violations(self, engine, pending_opens: int = 0,
+                               pending_notional: float = 0.0,
+                               pending_symbol: str | None = None,
+-                              pending_risk: float = 0.0
++                              pending_risk: float = 0.0,
++                              metadata_by_symbol: Mapping[str, Mapping] | None = None
+                               ) -> PortfolioRiskReport:
+         """Levanta RiskBlockedError se houver qualquer violacao."""
+         report = self.check(
+@@ -206,6 +338,7 @@ class PortfolioRiskManager:
+             pending_notional=pending_notional,
+             pending_symbol=pending_symbol,
+             pending_risk=pending_risk,
++            metadata_by_symbol=metadata_by_symbol,
+         )
+         report.raise_if_violated()
+         return report
+diff --git a/investai_risk/tests/test_portfolio.py b/investai_risk/tests/test_portfolio.py
+index 361f3e2..47c9de4 100644
+--- a/investai_risk/tests/test_portfolio.py
++++ b/investai_risk/tests/test_portfolio.py
+@@ -149,6 +149,166 @@ class TestPortfolioRiskManager(unittest.TestCase):
+                 with self.assertRaises(ValueError):
+                     manager.check(engine, **kwargs)
+ 
++    def test_asset_class_concentration_limit(self):
++        engine = FakeEngine([
++            pos("BTCUSDT", 100.0, 8.0),
++            pos("IVVB11", 100.0, 2.0),
++        ])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_concentration_percent=100.0,
++            max_by_asset_class_percent={"CRYPTO": 60.0},
++        ))
++        metadata = {
++            "BTCUSDT": {"asset_class": "crypto"},
++            "IVVB11": {"asset_class": "ETF"},
++        }
++        report = manager.check(engine, metadata_by_symbol=metadata)
++        self.assertFalse(report.ok)
++        self.assertTrue(any("CONCENTRACAO_ASSET_CLASS[CRYPTO]" in item
++                            for item in report.violations))
++        self.assertIn(("asset_class", "CRYPTO", 80.0), report.group_exposures)
++
++    def test_sector_and_currency_limits_aggregate_symbols(self):
++        engine = FakeEngine([
++            pos("AAA", 100.0, 3.0),
++            pos("BBB", 100.0, 3.0),
++            pos("CCC", 100.0, 4.0),
++        ])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_concentration_percent=100.0,
++            max_by_sector_percent={"TECH": 50.0},
++            max_by_currency_percent={"USD": 50.0},
++        ))
++        metadata = {
++            "AAA": {"sector": "tech", "currency": "usd"},
++            "BBB": {"sector": "TECH", "currency": "USD"},
++            "CCC": {"sector": "HEALTH", "currency": "BRL"},
++        }
++        report = manager.check(engine, metadata_by_symbol=metadata)
++        self.assertFalse(report.ok)
++        self.assertTrue(any("CONCENTRACAO_SECTOR[TECH]" in item
++                            for item in report.violations))
++        self.assertTrue(any("CONCENTRACAO_CURRENCY[USD]" in item
++                            for item in report.violations))
++
++    def test_factor_exposure_uses_absolute_notional_weighted_loading(self):
++        engine = FakeEngine([
++            pos("AAA", 100.0, 1.0),
++            pos("BBB", 100.0, 1.0),
++        ])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_concentration_percent=100.0,
++            max_by_factor_percent={"MARKET": 60.0},
++        ))
++        metadata = {
++            "AAA": {"factors": {"MARKET": 1.0}},
++            "BBB": {"factors": {"MARKET": -0.5}},
++        }
++        report = manager.check(engine, metadata_by_symbol=metadata)
++        self.assertFalse(report.ok)
++        self.assertTrue(any("CONCENTRACAO_FACTOR[MARKET]" in item
++                            for item in report.violations))
++        self.assertIn(("factor", "MARKET", 75.0), report.group_exposures)
++
++    def test_pending_position_is_included_in_group_concentration(self):
++        engine = FakeEngine([pos("BTCUSDT", 100.0, 1.0)])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_concentration_percent=100.0,
++            max_by_asset_class_percent={"CRYPTO": 60.0},
++        ))
++        report = manager.check(
++            engine, pending_opens=1, pending_notional=100.0,
++            pending_symbol="ETHUSDT",
++            metadata_by_symbol={
++                "BTCUSDT": {"asset_class": "CRYPTO"},
++                "ETHUSDT": {"asset_class": "CRYPTO"},
++            },
++        )
++        self.assertFalse(report.ok)
++        self.assertTrue(any("CONCENTRACAO_ASSET_CLASS[CRYPTO]" in item
++                            for item in report.violations))
++
++    def test_group_limits_fail_closed_when_metadata_missing(self):
++        engine = FakeEngine([pos("BTCUSDT", 100.0, 1.0)])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_by_asset_class_percent={"CRYPTO": 50.0},
++        ))
++        with self.assertRaises(ValueError):
++            manager.check(engine)
++        report = manager.check(engine, metadata_by_symbol={})
++        self.assertFalse(report.ok)
++        self.assertTrue(any("METADADO_AUSENTE[BTCUSDT]" in item
++                            for item in report.violations))
++
++    def test_require_no_violations_enforces_group_preflight(self):
++        engine = FakeEngine([
++            pos("AAA", 100.0, 8.0), pos("BBB", 100.0, 2.0),
++        ])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_concentration_percent=100.0,
++            max_by_sector_percent={"TECH": 60.0},
++        ))
++        metadata = {
++            "AAA": {"sector": "TECH"},
++            "BBB": {"sector": "HEALTH"},
++        }
++        with self.assertRaises(RiskBlockedError):
++            manager.require_no_violations(
++                engine, metadata_by_symbol=metadata
++            )
++
++    def test_group_limits_allow_empty_portfolio_without_metadata(self):
++        engine = FakeEngine([])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_by_asset_class_percent={"CRYPTO": 50.0},
++        ))
++        report = manager.check(engine)
++        self.assertTrue(report.ok, report.violations)
++
++    def test_metadata_symbol_lookup_is_case_insensitive(self):
++        engine = FakeEngine([pos("BTCUSDT", 100.0, 1.0)])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_concentration_percent=100.0,
++            max_by_asset_class_percent={"CRYPTO": 100.0},
++        ))
++        report = manager.check(engine, metadata_by_symbol={
++            "btcusdt": {"asset_class": "crypto"}
++        })
++        self.assertTrue(report.ok, report.violations)
++
++    def test_unconfigured_group_fails_closed(self):
++        engine = FakeEngine([pos("BTCUSDT", 100.0, 1.0)])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_by_asset_class_percent={"ETF": 50.0},
++        ))
++        report = manager.check(engine, metadata_by_symbol={
++            "BTCUSDT": {"asset_class": "CRYPTO"}
++        })
++        self.assertFalse(report.ok)
++        self.assertTrue(any("LIMITE_AUSENTE[ASSET_CLASS:CRYPTO]" in item
++                            for item in report.violations))
++
++    def test_invalid_factor_loading_is_rejected(self):
++        engine = FakeEngine([pos("BTCUSDT", 100.0, 1.0)])
++        manager = PortfolioRiskManager(PortfolioLimits(
++            max_by_factor_percent={"MARKET": 50.0},
++        ))
++        with self.assertRaises(ValueError):
++            manager.check(engine, metadata_by_symbol={
++                "BTCUSDT": {"factors": {"MARKET": float("nan")}}
++            })
++
++    def test_group_limit_mapping_is_immutable_and_validated(self):
++        limits = PortfolioLimits(max_by_sector_percent={"tech": 40.0})
++        with self.assertRaises(TypeError):
++            limits.max_by_sector_percent["TECH"] = 10.0
++        for invalid in (
++            {"": 20}, {"TECH": 101}, {"TECH": float("inf")},
++            {"TECH": True},
++        ):
++            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
++                PortfolioLimits(max_by_sector_percent=invalid)
++
+     def test_unprotected_position_blocks(self):
+         engine = FakeEngine([pos("BTCUSDT", 100.0, 1.0, stop=None)])
+         manager = PortfolioRiskManager(PortfolioLimits())
+diff --git a/pyproject.toml b/pyproject.toml
+index 8405995..a6fcc49 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "invest-ai"
+-version = "0.2.0"
++version = "0.4.0"
+ description = "Plataforma modular de pesquisa quantitativa, dados e risco em modo de simulacao"
+ requires-python = ">=3.11"
+ readme = "README.md"
+diff --git a/tests_integration/test_data_quant_risk.py b/tests_integration/test_data_quant_risk.py
+index 6f8c517..666ee85 100644
+--- a/tests_integration/test_data_quant_risk.py
++++ b/tests_integration/test_data_quant_risk.py
+@@ -19,7 +19,10 @@ from investai_core.storage import Database
+ from investai_data.candles import CandleStore
+ from investai_data.service import DataService
+ from investai_data.service import default_registry
++from investai_data.ingest import IncrementalIngestor
+ from investai_quant.backtest import Backtester
++from investai_quant.portfolio_backtest import PortfolioBacktester
++from investai_quant.strategies import Signal, Strategy
+ from investai_quant.indicators import ema, rsi
+ from investai_quant.strategies import MovingAverageCross
+ from investai_risk.authorization import RiskAuthorizationService
+@@ -30,6 +33,14 @@ from simulation.engine import SimulationEngine
+ END = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+ 
+ 
++class AlwaysLongThenEnd(Strategy):
++    name = "integration_always_long"
++    min_bars = 1
++
++    def evaluate(self, bars, index=None):
++        return Signal("LONG", 80.0, {"status": "INTEGRATION"})
++
++
+ class TestDataQuantRiskContract(unittest.TestCase):
+     def setUp(self):
+         self.tmp = tempfile.TemporaryDirectory()
+@@ -107,6 +118,35 @@ class TestDataQuantRiskContract(unittest.TestCase):
+         self.assertGreater(exposure.total_exposure, 0)
+         self.assertIn("BTCUSDT", exposure.symbols)
+ 
++    def test_incremental_ingestion_feeds_multiasset_portfolio_backtest(self):
++        ingestor = IncrementalIngestor(self.service)
++        for symbol in ("BTCUSDT", "ETHUSDT"):
++            report = ingestor.sync(
++                "synthetic", symbol, "1h", limit=40, end_time=END
++            )
++            self.assertEqual(report.accepted, 40)
++            self.assertEqual(report.persisted, 40)
++            self.assertTrue(report.simulated)
++            self.assertIsNotNone(ingestor.checkpoint("synthetic", symbol, "1h"))
++
++        bars_by_symbol = {
++            symbol: self.service.cached(symbol, "1h")
++            for symbol in ("BTCUSDT", "ETHUSDT")
++        }
++        strategies = {
++            symbol: AlwaysLongThenEnd() for symbol in bars_by_symbol
++        }
++        report = PortfolioBacktester(
++            initial_cash=10_000,
++            max_position_pct=25,
++            max_gross_exposure_pct=50,
++            max_positions=2,
++        ).run(strategies, bars_by_symbol)
++        self.assertEqual(set(report.symbols), {"BTCUSDT", "ETHUSDT"})
++        self.assertEqual(len(report.trades), 2)
++        self.assertGreater(report.final_equity, 0)
++        self.assertTrue(report.config_hash)
++
+     def test_indicators_feed_both_backtest_and_risk(self):
+         """Indicadores QUANT alimentam decisao e o gate aprova."""
+         result = self.service.fetch(
+diff --git a/tests_integration/test_ingestion_crash_recovery.py b/tests_integration/test_ingestion_crash_recovery.py
+new file mode 100644
+index 0000000..6465fbe
+--- /dev/null
++++ b/tests_integration/test_ingestion_crash_recovery.py
+@@ -0,0 +1,118 @@
++"""Teste de crash real do processo durante a transacao de ingestao SQLite."""
++
++import os
++import sqlite3
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from contextlib import closing
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from investai_core.storage import Database
++from investai_data.candles import CandleStore
++from investai_data.ingest import IncrementalIngestor
++from investai_data.service import DataService, default_registry
++
++
++class TestIngestionCrashRecovery(unittest.TestCase):
++    def test_process_exit_during_migration_rolls_back_schema_and_version(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            db_path = Path(tmp) / "migration-crash.db"
++            migrations = Path(tmp) / "migrations"
++            migrations.mkdir()
++            (migrations / "001_crash.sql").write_text(
++                "CREATE TABLE crash_marker (id INTEGER PRIMARY KEY); "
++                "INSERT INTO crash_marker(id) VALUES (1);",
++                encoding="utf-8",
++            )
++            child = f"""
++import os
++from investai_core.storage import Database, MigrationRunner
++original = MigrationRunner._execute_script_in_transaction
++
++def crash_after_ddl(connection, sql):
++    original(connection, sql)
++    os._exit(72)
++
++MigrationRunner._execute_script_in_transaction = staticmethod(crash_after_ddl)
++MigrationRunner(Database({str(db_path)!r}), migrations_dir={str(migrations)!r}).migrate()
++os._exit(73)
++"""
++            env = dict(os.environ)
++            env["PYTHONPATH"] = str(ROOT)
++            result = subprocess.run(
++                [sys.executable, "-c", child], cwd=str(ROOT), env=env,
++                capture_output=True, text=True, timeout=20,
++            )
++            self.assertEqual(result.returncode, 72, result.stderr)
++            with closing(sqlite3.connect(db_path)) as con:
++                tables = {row[0] for row in con.execute(
++                    "SELECT name FROM sqlite_master WHERE type='table'"
++                )}
++                integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
++            self.assertNotIn("crash_marker", tables)
++            self.assertNotIn("schema_migrations", tables)
++            self.assertEqual(integrity, "ok")
++
++    def test_process_exit_after_candle_insert_rolls_back_checkpoint_and_candles(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            db_path = Path(tmp) / "crash.db"
++            # Inicializa schema fora do processo que sera encerrado.
++            store = CandleStore(Database(db_path))
++            service = DataService(default_registry(), store)
++            IncrementalIngestor(service)
++
++            child = r'''
++import os
++from datetime import datetime, timezone
++from investai_core.storage import Database
++from investai_data.candles import CandleStore
++from investai_data.ingest import IncrementalIngestor
++from investai_data.service import DataService, default_registry
++
++store = CandleStore(Database(r"''' + str(db_path) + r'''"))
++service = DataService(default_registry(), store)
++ingestor = IncrementalIngestor(service)
++original = store.save_in_connection
++
++def crash_after_insert(connection, bars, source=""):
++    original(connection, bars, source)
++    os._exit(71)  # termina sem sair do context manager/commit
++
++store.save_in_connection = crash_after_insert
++ingestor.sync(
++    "synthetic", "BTCUSDT", "1h", limit=20,
++    end_time=datetime(2026, 12, 22, 12, tzinfo=timezone.utc),
++)
++os._exit(72)  # nao deveria chegar aqui
++'''
++            env = dict(os.environ)
++            env["PYTHONPATH"] = str(ROOT)
++            result = subprocess.run(
++                [sys.executable, "-c", child], cwd=str(ROOT), env=env,
++                capture_output=True, text=True, timeout=20,
++            )
++            self.assertEqual(result.returncode, 71, result.stderr)
++
++            # Reabre em outro processo/conexao: nem candles nem checkpoint
++            # podem sobreviver parcialmente ao crash antes do COMMIT.
++            reopened = CandleStore(Database(db_path))
++            ingestor = IncrementalIngestor(
++                DataService(default_registry(), reopened)
++            )
++            self.assertEqual(reopened.count("BTCUSDT"), 0)
++            self.assertIsNone(
++                ingestor.checkpoint("synthetic", "BTCUSDT", "1h")
++            )
++            with closing(sqlite3.connect(db_path)) as con:
++                integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
++            self.assertEqual(integrity, "ok")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/tests_integration/test_simulation_crash_recovery.py b/tests_integration/test_simulation_crash_recovery.py
+new file mode 100644
+index 0000000..23a6d8a
+--- /dev/null
++++ b/tests_integration/test_simulation_crash_recovery.py
+@@ -0,0 +1,102 @@
++"""Crash recovery do Risk Gate durante abertura de posicao simulada."""
++
++import os
++import sqlite3
++import subprocess
++import sys
++import tempfile
++import unittest
++from contextlib import closing
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from simulation.engine import SimulationEngine
++
++
++class TestSimulationCrashRecovery(unittest.TestCase):
++    def test_crash_after_position_insert_rolls_back_nonce_cash_position_and_event(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            db_path = Path(tmp) / "simulation-crash.db"
++            # Inicializa a conta e os schemas antes do processo adversarial.
++            engine = SimulationEngine(
++                database_path=str(db_path), initial_balance=1000.0,
++                account_name="CRASH_TEST",
++            )
++            authorization = engine.risk_manager.issue_authorization(
++                asset="BTCUSDT", side="LONG", entry=100.0,
++                stop=99.0, quantity=1.0,
++            )
++            nonce = authorization.nonce
++
++            child = f"""
++import os
++from contextlib import contextmanager
++from simulation.engine import SimulationEngine
++
++engine = SimulationEngine(
++    database_path={str(db_path)!r}, initial_balance=1000.0,
++    account_name="CRASH_TEST",
++)
++authorization = engine.risk_manager.issue_authorization(
++    asset="BTCUSDT", side="LONG", entry=100.0,
++    stop=99.0, quantity=1.0,
++)
++
++class CrashProxy:
++    def __init__(self, connection):
++        self.connection = connection
++    def execute(self, sql, parameters=()):
++        cursor = self.connection.execute(sql, parameters)
++        normalized = " ".join(sql.upper().split())
++        if "INSERT INTO SIM_POSITIONS" in normalized:
++            os._exit(74)  # nonce + caixa + posicao ja alterados, evento ainda nao
++        return cursor
++    def __getattr__(self, name):
++        return getattr(self.connection, name)
++
++original_connect = engine._connect
++@contextmanager
++def crash_connect():
++    with original_connect() as connection:
++        yield CrashProxy(connection)
++engine._connect = crash_connect
++engine.open_position(
++    "BTCUSDT", "LONG", 1.0, 100.0,
++    stop_price=99.0, authorization=authorization,
++)
++os._exit(75)
++"""
++            env = dict(os.environ)
++            env["PYTHONPATH"] = str(ROOT)
++            result = subprocess.run(
++                [sys.executable, "-c", child], cwd=str(ROOT), env=env,
++                capture_output=True, text=True, timeout=20,
++            )
++            self.assertEqual(result.returncode, 74, result.stderr)
++
++            reopened = SimulationEngine(
++                database_path=str(db_path), initial_balance=1000.0,
++                account_name="CRASH_TEST",
++            )
++            account = reopened.get_account()
++            self.assertAlmostEqual(account["cash_balance"], 1000.0)
++            self.assertEqual(reopened.list_open_positions(), [])
++            with closing(sqlite3.connect(db_path)) as con:
++                nonce_count = con.execute(
++                    "SELECT COUNT(*) FROM sim_authorization_usage WHERE nonce=?",
++                    (nonce,),
++                ).fetchone()[0]
++                event_count = con.execute(
++                    "SELECT COUNT(*) FROM sim_events"
++                ).fetchone()[0]
++                integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
++            self.assertEqual(nonce_count, 0)
++            self.assertEqual(event_count, 0)
++            self.assertEqual(integrity, "ok")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
