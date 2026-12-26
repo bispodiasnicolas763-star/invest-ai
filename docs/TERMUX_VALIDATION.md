@@ -75,3 +75,21 @@ bash scripts/termux_validate.sh
 ```
 
 Só depois de todos os testes passarem no aparelho, compare configurações e dados locais manualmente. Não copie bancos por cima, não misture diretórios `memory/` e não aplique o patch a uma instalação modificada sem backup restaurável. Para a atualização incremental, a base deve ser uma cópia limpa da versão 0.7.0; valide `PATCH_0_8_0.diff` antes de qualquer substituição.
+
+
+## 0.8.1 — reteste da correcao Android
+
+A 0.8.1 corrige duas falhas observadas no primeiro ensaio nativo da 0.8.0 (Python 3.14.11 / Android 17 / aarch64): dependencia de `os.link` no backup SQLite e resposta HTTP 429 sem fechamento explicito.
+
+Instale a 0.8.1 em uma pasta nova e valide o manifesto antes de executar qualquer teste. Nao substitua `~/invest-ai` nem reutilize bancos da versao anterior:
+
+```bash
+mkdir -p ~/releases/invest-ai-0.8.1
+unzip ~/storage/downloads/INVEST_AI_0_8_1_2026-12-26.zip -d ~/releases/invest-ai-0.8.1
+cd ~/releases/invest-ai-0.8.1/INVEST_AI_0_8_1_2026-12-26
+sha256sum -c MANIFEST.sha256
+bash scripts/termux_validate.sh
+bash scripts/run_quality.sh --coverage
+```
+
+Criterios especificos: os testes `test_backup_exclusive_reservation_race_does_not_overwrite_target`, `test_backup_publication_failure_removes_only_own_reservation`, `test_backup_cleanup_preserves_replacement_of_our_reservation`, `test_backup_reservation_uses_exclusive_create_without_hard_links` e `test_get_json_closes_http_error_response` devem passar. O comando deve terminar sem falhas; registrar o output completo e a versao exata do Python/SQLite. A versao 0.8.0 original e a branch remota antiga devem permanecer preservadas ate o aceite.

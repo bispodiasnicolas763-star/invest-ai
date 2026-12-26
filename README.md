@@ -4,7 +4,9 @@ Plataforma modular de pesquisa de mercado, engenharia de dados, análise quantit
 
 > **Aviso operacional:** backtests, dados históricos, regras e estimativas de risco não garantem resultados futuros. Resultados dependem da qualidade dos dados, das premissas de custos e do modelo de execução.
 
-## Observabilidade e autodiagnostico — 0.8.0
+## Observabilidade e autodiagnostico — 0.8.1
+
+A manutencao 0.8.1 corrige a publicacao de snapshots SQLite em plataformas Android/Termux sem `os.link()`, mantendo a reserva exclusiva do destino e a politica de nao sobrescrita. A camada HTTP tambem fecha as respostas `HTTPError` para evitar vazamento de descritores.
 
 O pacote `investai_observability` adiciona trilha de eventos SHA-256, metricas persistentes append-only, alertas OPEN/ACKNOWLEDGED/RESOLVED, monitores de DATA/RISK/MODEL, drift PSI, degradacao de previsoes e `SelfDiagnostic`. O `AnalysisOrchestrator` pode publicar eventos em um adapter opcional; falhas do backend sao reportadas sem interromper o pipeline analitico. Consulte `investai_observability/README.md` e `docs/OBSERVABILITY_OPERATIONS.md`.
 

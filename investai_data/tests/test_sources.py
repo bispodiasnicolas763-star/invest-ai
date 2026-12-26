@@ -44,6 +44,16 @@ class TestHttpTransport(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 get_json("https://example.test/candles")
 
+    def test_get_json_closes_http_error_response(self):
+        response_file = MagicMock()
+        error = HTTPError(
+            "https://example.test/candles", 429, "limited", {}, response_file
+        )
+        with patch.object(http_mod, "urlopen", side_effect=error):
+            with self.assertRaisesRegex(ProviderError, "HTTP 429"):
+                get_json("https://example.test/candles")
+        response_file.close.assert_called_once_with()
+
     def test_get_json_http_timeout_and_invalid_json(self):
         error = HTTPError("https://example.test", 429, "limited", {}, None)
         with patch.object(http_mod, "urlopen", side_effect=error):

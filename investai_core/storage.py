@@ -148,22 +148,66 @@ class Database:
             if source_connection is not None:
                 source_connection.close()
 
+        reservation_fd = None
+        reservation_identity = None
+        published = False
         try:
             if overwrite:
+                # Sobrescrita e sempre explicita e usa substituicao atomica.
                 os.replace(temporary, destination)
+                published = True
             else:
-                # hard-link cria o nome final sem sobrescrever, mesmo se
-                # outro processo criar o destino apos a verificacao inicial.
-                os.link(temporary, destination)
-                temporary.unlink()
+                # O Android/Termux pode nao expor os.link(). Reserve o nome
+                # final com O_CREAT|O_EXCL (arquivo sem permissao de leitura)
+                # e depois substitua a reserva pelo snapshot ja completo e
+                # validado. Publicadores deste mesmo componente nao conseguem
+                # reivindicar o destino durante a janela de publicacao.
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                if hasattr(os, "O_BINARY"):
+                    flags |= os.O_BINARY
+                reservation_fd = os.open(str(destination), flags, 0o000)
+                reserved = os.fstat(reservation_fd)
+                reservation_identity = (reserved.st_dev, reserved.st_ino)
+
+                # Confirma que o nome ainda aponta para a reserva que criamos.
+                current = destination.lstat()
+                if (current.st_dev, current.st_ino) != reservation_identity:
+                    raise StorageError(
+                        f"Reserva exclusiva do destino foi alterada: {destination}"
+                    )
+
+                # O rename substitui somente a reserva; o snapshot temporario
+                # ja foi fechado, validado por integrity_check/FK_check e esta
+                # no mesmo diretorio/filesystem do destino.
+                os.replace(temporary, destination)
+                published = True
         except FileExistsError:
-            temporary.unlink(missing_ok=True)
             raise StorageError(f"Destino ja existe: {destination}") from None
+        except StorageError:
+            raise
         except OSError as exc:
-            temporary.unlink(missing_ok=True)
             raise StorageError(
                 f"Nao foi possivel publicar copia verificada: {exc}"
             ) from exc
+        finally:
+            if reservation_fd is not None:
+                try:
+                    os.close(reservation_fd)
+                except OSError:
+                    pass
+            if not published and reservation_identity is not None:
+                # Remove somente a reserva criada por esta chamada; se outro
+                # processo substituiu seu inode, preserva o arquivo concorrente.
+                try:
+                    current = destination.lstat()
+                    if (current.st_dev, current.st_ino) == reservation_identity:
+                        destination.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    # A falha de limpeza nao deve ocultar o erro principal.
+                    pass
+            temporary.unlink(missing_ok=True)
         return destination
 
     def backup_to(self, destination, *, overwrite: bool = False) -> Path:

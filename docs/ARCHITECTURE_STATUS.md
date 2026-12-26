@@ -1,11 +1,20 @@
-# Estado da arquitetura — 25/12/2026 | release local 0.8.0
+# Estado da arquitetura — 26/12/2026 | release local 0.8.1
 
 ## Base avaliada
 
-A release 0.8.0 é uma cópia de trabalho derivada da base 0.7.0. As versões 0.7.0, 0.6.0 e 0.5.0 foram preservadas separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
+A release 0.8.1 é uma correção de manutenção sobre a 0.8.0, derivada originalmente da base 0.7.0. As versões 0.7.0, 0.6.0 e 0.5.0 foram preservadas separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
 
-A suíte final registrou 827 testes, 1.115 subtestes e 90,4% de cobertura combinada nos sete pacotes modulares; `compileall`, aplicação do patch, verificação de hashes e extração limpa do ZIP passaram. Tanto a cópia atualizada pelo patch quanto o ZIP extraído repetiram os 827 testes e 1.115 subtestes. O ambiente detectado foi Linux x86_64, sem `PREFIX`: a validação nativa no Termux/Android permanece pendente.
+A suíte final da 0.8.1 registrou 832 testes, 1.115 subtestes e 90,4% de cobertura combinada nos sete pacotes modulares; `compileall` e a suíte local passaram; o patch aplica sem conflitos sobre a cópia limpa 0.8.0 e os 245 hashes foram confirmados. O ZIP final ainda será verificado após empacotamento; a suíte local repetiu 832 testes e 1.115 subtestes. O ambiente detectado foi Linux x86_64, sem `PREFIX`: a validação nativa no Termux/Android permanece pendente.
 
+
+## Manutencao 0.8.1 — portabilidade de backup e HTTP
+
+- Evidencia real da primeira execucao no Termux: Android 17/aarch64, Python 3.14.11, SQLite 3.55.0; 825 testes passaram e dois testes falharam porque `os.link` nao existe no modulo `os` daquela build.
+- A publicacao sem sobrescrita foi alterada para reserva exclusiva `O_CREAT | O_EXCL` seguida de `os.replace` do snapshot ja validado. A limpeza so remove a reserva se dispositivo/inode ainda corresponderem ao arquivo criado pela chamada.
+- `overwrite=True` permanece explicito e usa substituicao atomica.
+- O transporte HTTP fecha a resposta interna de `HTTPError`, evitando manter o descritor aberto apos 429/503.
+- Validacao local desta manutencao: 832 testes, 1.115 subtestes, compileall aprovado, 90,4% de cobertura modular, sem `ResourceWarning` observado na execucao final de cobertura.
+- A validacao nativa 0.8.1 ainda esta pendente; Linux nao substitui a repeticao no Termux.
 
 ## Entrega 0.8.0 — Observability
 

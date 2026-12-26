@@ -22,6 +22,7 @@ O roadmap amplia a plataforma por evidência e prioridade de risco. Os itens mar
 
 ## P0 — Integridade da base e operação local
 
+- [x] Backup SQLite portavel sem `os.link`: reserva exclusiva `O_EXCL`, publicacao do snapshot verificado e testes de corrida/limpeza; HTTPError fecha resposta subjacente. Validado em Linux; repetir no Termux.
 - Manter suíte integral e cobertura como bloqueadores obrigatórios de cada consolidação; ampliar cobertura especialmente nos adaptadores externos e nos caminhos de falha.
 - [ ] Executar em Termux/Android; registrar versão do Python, SQLite, arquitetura e resultados no dispositivo de destino.
 - Política operacional de backup fora do dispositivo, retenção, criptografia em repouso e ensaio periódico de restauração.

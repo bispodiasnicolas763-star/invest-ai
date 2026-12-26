@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1 — compatibilidade de backup SQLite em Android/Termux (26/12/2026)
+
+- Corrigida a publicacao de backups sem dependencia de `os.link`, ausente no Python 3.14.11 observado no Termux/Android usado na primeira validacao.
+- O caminho sem sobrescrita reserva o destino com `O_CREAT | O_EXCL`; a reserva fica sem permissao de leitura e e substituida por `os.replace` somente depois que o snapshot temporario foi fechado e validado com `PRAGMA integrity_check` e `foreign_key_check`.
+- A limpeza de falhas compara identidade de dispositivo/inode e remove apenas a reserva criada pela propria chamada; um arquivo concorrente que substitua a reserva e preservado.
+- Sobrescrita continua exigindo `overwrite=True` e usa substituicao atomica.
+- Testes adicionais cobrem ausencia de `os.link`, corrida de criacao concorrente, falha durante publicacao e preservacao de destino concorrente.
+- Respostas `HTTPError` agora fecham o objeto de resposta subjacente antes de converter o erro em `ProviderError`, evitando vazamento de descritor/`ResourceWarning` em respostas 429/503.
+- Validacao Linux repetida: **832 testes e 1.115 subtestes aprovados**, compilacao aprovada, sem `ResourceWarning` na execucao de cobertura; cobertura modular de 90,4%.
+
+Limite: a validacao acima foi reproduzida em Linux x86_64/Python 3.13.5. A correcao foi motivada por evidencia do Android/Termux (Python 3.14.11/SQLite 3.55.0), mas a 0.8.1 ainda precisa ser executada novamente no aparelho para confirmar o comportamento nativo.
+
 ## 0.8.0 — observabilidade e autodiagnostico (25/12/2026)
 
 - Novo pacote `investai_observability` com banco SQLite dedicado para eventos SHA-256 encadeados, metricas append-only e estado persistente de alertas.

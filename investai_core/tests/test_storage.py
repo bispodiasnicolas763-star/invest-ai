@@ -151,15 +151,128 @@ class TestDatabase(unittest.TestCase):
             self.db.backup_to(target_directory, overwrite=True)
         self.assertEqual(list(target_directory.parent.glob(".destination-directory.*.tmp")), [])
 
-    def test_backup_link_race_does_not_overwrite_target(self):
+    def test_backup_exclusive_reservation_race_does_not_overwrite_target(self):
+        import os
         from unittest.mock import patch
+        import investai_core.storage as storage_mod
 
         with self.db.connect() as con:
             con.execute("CREATE TABLE data (value INTEGER)")
-        with patch("investai_core.storage.os.link", side_effect=FileExistsError):
-            with self.assertRaises(StorageError):
-                self.db.backup_to(Path(self.tmp.name) / "race.db")
+        target = Path(self.tmp.name) / "race.db"
+        target_payload = b"created by competing publisher"
+        real_open = os.open
+
+        def competing_creator(path, flags, mode=0o777):
+            if Path(path) == target and flags & os.O_EXCL:
+                target.write_bytes(target_payload)
+            return real_open(path, flags, mode)
+
+        # Simula outro publicador vencendo a corrida imediatamente antes da
+        # reserva O_EXCL desta chamada.
+        with patch.object(storage_mod.os, "open", side_effect=competing_creator):
+            with self.assertRaisesRegex(StorageError, "Destino ja existe"):
+                self.db.backup_to(target)
+
+        self.assertEqual(target.read_bytes(), target_payload)
         self.assertEqual(list(Path(self.tmp.name).glob(".race.db.*.tmp")), [])
+
+    def test_backup_publication_failure_removes_only_own_reservation(self):
+        from unittest.mock import patch
+        import investai_core.storage as storage_mod
+
+        with self.db.connect() as con:
+            con.execute("CREATE TABLE data (value INTEGER)")
+        target = Path(self.tmp.name) / "publish-failure.db"
+        with patch.object(
+            storage_mod.os, "replace", side_effect=OSError("rename failed")
+        ):
+            with self.assertRaisesRegex(StorageError, "Nao foi possivel publicar"):
+                self.db.backup_to(target)
+        self.assertFalse(target.exists())
+        self.assertEqual(
+            list(Path(self.tmp.name).glob(".publish-failure.db.*.tmp")), []
+        )
+
+    def test_two_concurrent_backups_cannot_overwrite_same_destination(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        sources = []
+        for name in ("first", "second"):
+            database = Database(Path(self.tmp.name) / f"{name}.db")
+            with database.connect() as con:
+                con.execute("CREATE TABLE marker (value TEXT NOT NULL)")
+                con.execute("INSERT INTO marker (value) VALUES (?)", (name,))
+            sources.append(database)
+
+        target = Path(self.tmp.name) / "concurrent-backup.db"
+
+        def publish(database):
+            try:
+                database.backup_to(target)
+                return "published"
+            except StorageError:
+                return "blocked"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(publish, sources))
+
+        self.assertEqual(sorted(results), ["blocked", "published"])
+        with Database(target).connect() as con:
+            value = con.execute("SELECT value FROM marker").fetchone()[0]
+            self.assertIn(value, {"first", "second"})
+            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_backup_cleanup_preserves_replacement_of_our_reservation(self):
+        from unittest.mock import patch
+        import investai_core.storage as storage_mod
+
+        with self.db.connect() as con:
+            con.execute("CREATE TABLE data (value INTEGER)")
+        target = Path(self.tmp.name) / "reservation-replaced.db"
+        competitor_payload = b"another process replaced the reservation"
+
+        def replace_reservation_with_competitor(_temporary, destination):
+            destination = Path(destination)
+            destination.unlink()
+            destination.write_bytes(competitor_payload)
+            raise OSError("simulated publication race")
+
+        with patch.object(
+            storage_mod.os, "replace", side_effect=replace_reservation_with_competitor
+        ):
+            with self.assertRaisesRegex(StorageError, "Nao foi possivel publicar"):
+                self.db.backup_to(target)
+
+        self.assertEqual(target.read_bytes(), competitor_payload)
+        self.assertEqual(
+            list(Path(self.tmp.name).glob(".reservation-replaced.db.*.tmp")), []
+        )
+
+    def test_backup_reservation_uses_exclusive_create_without_hard_links(self):
+        import os
+        from unittest.mock import patch
+        import investai_core.storage as storage_mod
+
+        with self.db.connect() as con:
+            con.execute("CREATE TABLE data (value INTEGER)")
+        target = Path(self.tmp.name) / "portable.db"
+        real_open = os.open
+        observed_flags = []
+
+        def recording_open(path, flags, mode=0o777):
+            if Path(path) == target:
+                observed_flags.append(flags)
+            return real_open(path, flags, mode)
+
+        with patch.object(storage_mod.os, "open", side_effect=recording_open):
+            # Simula exatamente a plataforma em que os.link nao existe.
+            with patch.object(storage_mod.os, "link", None, create=True):
+                self.assertEqual(self.db.backup_to(target), target)
+        self.assertEqual(len(observed_flags), 1)
+        self.assertTrue(observed_flags[0] & os.O_CREAT)
+        self.assertTrue(observed_flags[0] & os.O_EXCL)
+        with Database(target).connect() as con:
+            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
 
 class TestMigrations(unittest.TestCase):

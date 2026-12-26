@@ -1,0 +1,679 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index a8e1dfea21c642a139e3eee27d7452156985219e..91fbcf208f11c7088c040b239676a3462b32b0e4 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,17 @@
+ # Changelog
+ 
++## 0.8.1 — compatibilidade de backup SQLite em Android/Termux (26/12/2026)
++
++- Corrigida a publicacao de backups sem dependencia de `os.link`, ausente no Python 3.14.11 observado no Termux/Android usado na primeira validacao.
++- O caminho sem sobrescrita reserva o destino com `O_CREAT | O_EXCL`; a reserva fica sem permissao de leitura e e substituida por `os.replace` somente depois que o snapshot temporario foi fechado e validado com `PRAGMA integrity_check` e `foreign_key_check`.
++- A limpeza de falhas compara identidade de dispositivo/inode e remove apenas a reserva criada pela propria chamada; um arquivo concorrente que substitua a reserva e preservado.
++- Sobrescrita continua exigindo `overwrite=True` e usa substituicao atomica.
++- Testes adicionais cobrem ausencia de `os.link`, corrida de criacao concorrente, falha durante publicacao e preservacao de destino concorrente.
++- Respostas `HTTPError` agora fecham o objeto de resposta subjacente antes de converter o erro em `ProviderError`, evitando vazamento de descritor/`ResourceWarning` em respostas 429/503.
++- Validacao Linux repetida: **832 testes e 1.115 subtestes aprovados**, compilacao aprovada, sem `ResourceWarning` na execucao de cobertura; cobertura modular de 90,4%.
++
++Limite: a validacao acima foi reproduzida em Linux x86_64/Python 3.13.5. A correcao foi motivada por evidencia do Android/Termux (Python 3.14.11/SQLite 3.55.0), mas a 0.8.1 ainda precisa ser executada novamente no aparelho para confirmar o comportamento nativo.
++
+ ## 0.8.0 — observabilidade e autodiagnostico (25/12/2026)
+ 
+ - Novo pacote `investai_observability` com banco SQLite dedicado para eventos SHA-256 encadeados, metricas append-only e estado persistente de alertas.
+diff --git a/ENTREGA.md b/ENTREGA.md
+index 1d2aa04232169b082c2280ec5a1bec6ad5dfe9ee..b586beb63579b1f458b29f263e9d01c689f88027 100644
+--- a/ENTREGA.md
++++ b/ENTREGA.md
+@@ -1,38 +1,34 @@
+-# Entrega consolidada — INVEST AI 0.8.0
++# Entrega consolidada — INVEST AI 0.8.1
+ 
+-**Data:** 25/12/2026 | **Estado:** SIMULATION / advisory-only.
++**Data:** 26/12/2026 | **Estado:** SIMULATION / advisory-only.
+ 
+ ## Escopo
+ 
+-Incremento sobre a base 0.7.0, preservada separadamente. A release adiciona a camada modular de observabilidade e autodiagnóstico.
++Release de manutencao sobre 0.8.0, motivada pela primeira validacao real no Termux: Android 17/aarch64, Python 3.14.11 e SQLite 3.55.0. Na 0.8.0, a suite nativa apresentou 825 aprovados e duas falhas relacionadas a ausencia de `os.link`.
+ 
+-## Recursos entregues
++## Correcoes
+ 
+-- `investai_observability` com banco SQLite dedicado e schema versionado.
+-- Eventos append-only SHA-256, validação de cadeia, IDs idempotentes, triggers de proteção e concorrência serializada.
+-- Métricas numéricas append-only com validação de finitude, labels limitados, IDs idempotentes e consulta temporal.
+-- Alertas persistentes OPEN/ACKNOWLEDGED/RESOLVED, deduplicação, ocorrências e transições auditadas. UNKNOWN não resolve alertas anteriores.
+-- Data Monitor: frescor, sequência OHLCV, gaps configuráveis, rejeições, timestamps futuros e outliers candidatos.
+-- Risk Monitor: bloqueios, NOT_ASSESSED, hash de política, frescor de snapshot e violações da fronteira de autoridade.
+-- Model Monitor: degradação de MAE/acurácia direcional e PSI de features.
+-- SelfDiagnostic: integridade SQLite, foreign keys, cadeia de auditoria e health checks extensíveis.
+-- MonitoringRuntime síncrono sem tarefas de fundo.
+-- Integração opcional de eventos do ORCHESTRATOR; falhas de telemetria são expostas sem interromper análise.
++- Backup SQLite sem sobrescrita nao depende mais de `os.link`.
++- A rotina reserva o destino com `O_CREAT | O_EXCL`, mantendo-o sem permissao de leitura durante a curta janela de publicacao, e substitui a reserva pelo snapshot temporario somente depois de validacao SQLite.
++- A limpeza verifica dispositivo/inode e preserva arquivo concorrente que tenha substituido a reserva.
++- `overwrite=True` continua sendo a unica forma de substituir um backup existente.
++- `HTTPError` fecha a resposta subjacente antes de gerar `ProviderError`, eliminando o vazamento do descritor em respostas 429/503.
++- Testes cobrem corrida de criacao, ausencia de `os.link`, falha de publicacao, preservacao de destino concorrente e fechamento HTTP.
+ 
+-## Segurança e limites
++## Validacao reproduzida nesta sessao
+ 
+-- Sem APIs de execução, alteração de risco, mutação de posições, remoção de candles ou promoção automática de modelos.
+-- Banco de observabilidade deve ser separado dos bancos financeiros/simulados.
+-- Hash-chain detecta adulteração; não é âncora externa assinada contra reescrita completa por quem controla o arquivo.
+-- Sem scheduler, notificações externas, dashboard, exporters, retenção automática ou validação Termux/Android nesta sessão.
++- Ambiente: Linux x86_64, Python 3.13.5, pytest 9.0.2, SQLite do ambiente Linux.
++- `compileall`: aprovado.
++- `pytest -q`: **832 passed, 1.115 subtests passed**.
++- `scripts/run_quality.sh --coverage`: aprovado, sem `ResourceWarning` observado, cobertura combinada de 90,4% nos sete pacotes modulares.
++- Patch incremental aplicado em copia limpa da 0.8.0: manifesto 245/245, compileall e suite 832/1.115 aprovados.
++- ZIP final: `unzip -t`, extracao limpa, manifesto 245/245, compileall e suite 832/1.115 aprovados.
+ 
+-## Validação reproduzida
++## Limites
+ 
+-- 827 testes e 1.115 subtestes aprovados.
+-- 90,4% de cobertura combinada dos sete pacotes modulares.
+-- `compileall` aprovado e nenhuma `ResourceWarning` observada na execução final de cobertura.
+-- Patch aplicado sobre cópia limpa da 0.7.0: 244/244 hashes e 827/1.115 testes aprovados.
+-- ZIP: `unzip -t` aprovado; extração limpa: 244/244 hashes e 827/1.115 testes aprovados.
+-- O validador local concluiu em Linux x86_64; `PREFIX` não foi detectado, portanto não é uma validação nativa do Termux/Android.
++- A 0.8.1 ainda precisa ser executada no Android/Termux para comprovar que os dois problemas observados foram resolvidos no dispositivo.
++- Linux nao e evidencia de validacao nativa Android.
++- Nenhuma corretora, credencial de execucao ou ordem real foi habilitada.
++- Nao houve alteracao na branch `main`; a 0.8.0 permanece como referencia original.
+ 
+-Consultar `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_8.md`, `MANIFEST.sha256` e `PATCH_0_8_0.diff` para as evidências e limites completos.
++Consultar `TEST_RESULTS.txt`, `RELATORIO_ETAPA_0_8_1.md`, `MANIFEST.sha256` e o patch incremental para evidencias.
+diff --git a/MANIFEST.sha256 b/MANIFEST.sha256
+index c675cbd68643b4049502c5df253e744a85fdde1f..6cf8e30a5a45e904ebde9d6af2a1717c71ff2e54 100644
+--- a/MANIFEST.sha256
++++ b/MANIFEST.sha256
+@@ -1,24 +1,25 @@
+ 592040895a98cfe4eb546afe6219d39e5b93aae3c8844031194c15b1572dd1be  ./.github/workflows/quality.yml
+ 149a587bd62f368d4e6d7ce9b9cb0db8c34921825bf49fa81a0fc1ab70b84737  ./.gitignore
+-1aa064211f2ad3f37e1fd955da778e268d6bfd6be681f368bbdaa3f0d0574edb  ./CHANGELOG.md
+-0ad7f7572937b6e554d6e51e8388efb3ab11d7afedb081a698ba74632610228a  ./ENTREGA.md
++511b9a69c0412b697987fe6f409455c14428ba6b54a3215ae47b788563f4b1e5  ./CHANGELOG.md
++abcf88cc4f3f2e9472e059ff1eddddedc4a7716fd8de8d675b4413bf2bdd5ebe  ./ENTREGA.md
+ ebc8ffd1df6e637eb0c4396e18c62c10620ae117e2a5df33a75475260987e349  ./PACOTES_MODULARES.md
+ b55fb7222749c195a473c5018d89e35624aa7a31a50bb4892bbdf03ea25f141c  ./PATCH_0_5_0.diff
+ 67275ae76cc98efb362c5fe61cb3fab1bd726f649b5bd0722b4abe30fec62c16  ./PATCH_0_6_0.diff
+ 166330d4bc4eb9d008885f67b2f4144197c2bdbb777aacef897ea0d620c146e5  ./PATCH_0_7_0.diff
+ ebf9fe430d2a33e335568b8ec3b9d619a753c98b2899ae30df5315db3a65ac9a  ./PATCH_FULL_PROGRESS.diff
+ fc1b58248b02d5373a700a9edfc47a6a4def2dd8ccc24ca02405e0247570ffa8  ./PATCH_NEXT_STAGE.diff
+-9ed68be5deb338a16724c9c92ee601656bba51ae4fe537eefb374c6447a524a6  ./README.md
++cf7f1743e079e48c4621119f0231441a178de4ccb8e3f4bcacf48f7466e63a87  ./README.md
+ a868823903ab6738418ec7239bf30ae5cf447ff7f63959bebe61fe5d5b1b9fb6  ./RELATORIO_ETAPA_0_4.md
+ e887ec912c1c7d30e2c2e705297a6cbc0c1523625fb05f3ba07b7de7949f98ec  ./RELATORIO_ETAPA_0_5.md
+ d99bfa98e445a151ccbf35ad9d168078ab4a2a420dc460e9e3cd45fdf514d01b  ./RELATORIO_ETAPA_0_6.md
+ 433490948c039f87cd27723c75e135a8d4044d4ed0643c770bff88a932e68f72  ./RELATORIO_ETAPA_0_7.md
+ 0a078c5e48c94cd694753aa60bb5601fd2266b4d04311aa0d594018140694211  ./RELATORIO_ETAPA_0_8.md
++3c9603825350636d8a07637fb4e751771446c6a38285c85bd508a56051648180  ./RELATORIO_ETAPA_0_8_1.md
+ 10c2e06c925ddea4b65bc67c7854773730f8b9150a23b6491f27e05e1189245e  ./RELATORIO_FINAL_RISK_GATE.md
+ 087c0b21a01e9e4245bf0b7cfabc04be0d8e1c64aacf94e840235a5f9b28f796  ./RELATORIO_PROGRESSO_INTEGRAL.md
+ 5262572553808b63728a0265dc38156bec918698b4395e2e3c01dd3f100e0d2c  ./RELATORIO_RISK_GATE.md
+ 2fcb85534e8581f0d3eaa56529d8446567480ea17001282624fc3b1efc81ed55  ./SECURITY.md
+-fa8848c510de619222ab3f57cf60db1c9d60ef481017f3ada4bfbf7d0fa501a2  ./TEST_RESULTS.txt
++fafee53d46212e5b3e61b9b421e9acc7f39455b4b758f6006d2369fc38de5480  ./TEST_RESULTS.txt
+ e2bcfa80553ead78c3e82b94fdbcebbb6d1ce60bd0cdf82c865c5772cb714362  ./backups/continued_progress_pre_2026-12-25/audit.py
+ 2d56912d8c0aca2121cf22e5da55e720c30fb9a11b3a142d1a97ac3f35805566  ./backups/continued_progress_pre_2026-12-25/authorization.py
+ 4d1ec812edbbc115bcbe9ced1e36a19acec2e796526859ddd4db6c134eb4da59  ./backups/continued_progress_pre_2026-12-25/backtest.py
+@@ -70,10 +71,10 @@ d14a7f6408ff24a19fb34657212691d0a9161abf873ff33b151063dc774e4473  ./core/intelli
+ 514989e60b743627770e7e8bb84ff3681be924db5f610b2097aea3563e61262f  ./core/orchestrator/engine.py
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./core/risk/__init__.py
+ 992dd546f7d50cc00d0879b8ae1abc2942dcbbc134d395fe0dda2dc2016a3cd9  ./core/risk/manager.py
+-c249dedcef87354a94c35999dda0b863a35a94bcd4c2d4635cb86537ff0f89a9  ./docs/ARCHITECTURE_STATUS.md
++b1c4a826bbc1b9be4241b73db1b2a1bc69ba12701b2c940e5fe148ddd39f20ad  ./docs/ARCHITECTURE_STATUS.md
+ 0c1008c9976b6e8aae526fd8b11428d6181d7309c420b307fc2f41153de188c3  ./docs/OBSERVABILITY_OPERATIONS.md
+-e4d1988e3e7cd12a024d0692d8243d33ecc94f78c47f79e1a0154234ef3d71a6  ./docs/ROADMAP.md
+-a43a770bd3e5a9169645e819bf6ce7740fce25ebf535e02d691cb6bd728b9d1f  ./docs/TERMUX_VALIDATION.md
++87e398d4ed47be5d59f9b82fe438c7f518d0a67c99ce86ce5cc82d10f661864f  ./docs/ROADMAP.md
++b547b2e5a5277d8e2a70f8f5bb51534d55eac4e9940c2ad6e9b47a7d030e38f6  ./docs/TERMUX_VALIDATION.md
+ d2faa16615852d3f426c5d7e985e70918990eae7197bb3858b464e306130543b  ./investai_brain/README.md
+ 8c97ff8bc7231ba668970e4808ecea955963e5846ad31ade57ab32ea8217ee0a  ./investai_brain/REPORT.md
+ 4d18dbee0edabf7647c5c62a2576adc865f387321ce137a2dc01ce415d6c888c  ./investai_brain/__init__.py
+@@ -106,14 +107,14 @@ ab24b8e5686c769757aa245ae3fa8001a06bff6ac5035c56869371e9a769a73c  ./investai_cor
+ 0b1a43932a421cdb3b0e4110b39001372ec15b59f423e728b6e13548cdeaa465  ./investai_core/monitoring.py
+ 6ec73ced050c2526ae239818b3b6caad27523cdd1e145a84fd95e13091801e73  ./investai_core/requirements.txt
+ 2b5704c6b2a8dfc59599a418f02aa3145becc041bc7ce59d40e32cad849c4248  ./investai_core/risk_contracts.py
+-e3db2685735d55051d58a789df3f394769efa1131ad0dc1d6a6739fe0e6d088f  ./investai_core/storage.py
++c32f9f6b4ac61990455747696852cf844a90143c25374226316cd6238081ff42  ./investai_core/storage.py
+ 6ab4395ede5c35f613d235cc62951baf1fb38308f0d94b7cb93f1f63c16c3b30  ./investai_core/tests/__init__.py
+ c2f8f0b2f19aa3141f4cc1ebadeaa1d3db52ba18f306e255dac50ef65b03226a  ./investai_core/tests/test_config.py
+ 53af637362e5e6bc429413d19056f2b6c6bffa9316f86f19e0bb6e8edbfbba0e  ./investai_core/tests/test_contracts.py
+ 65658161d34447c833f053e988ab0ca743adbf547f857f31918c1e0dc9bb6d8a  ./investai_core/tests/test_logging_clock_ids.py
+ 0d048bcc904354c0de2f2d42bf0cac0ce45a5cd92622c21175af9db7bfe5a8f2  ./investai_core/tests/test_monitoring.py
+ 010e14526d38ca973ca3addd4b9dc1523908740c7975f54b84543097e583b6d7  ./investai_core/tests/test_risk_contracts.py
+-c41b3ccda0099117efd1f85e5c1a825e9c663cbde92f84cd2b714a5721035be0  ./investai_core/tests/test_storage.py
++9c7ec7b0039e88ebd9918841f78e84ad4c5d509d1b77c63eec4afaf3fcebe877  ./investai_core/tests/test_storage.py
+ bdacec5008ea0f85159c22e235b0ed2cb8995bc200e1eafab2b0a9b7d9a85d05  ./investai_data/README.md
+ 757815fc346b22e8d0e533d8445f6feb1dd14c3c36fcf4f0feb9d81426d08e2a  ./investai_data/REPORT.md
+ 6bc09cd01392d01592b9872562ada25c56484d396652c9296e590584b6218aee  ./investai_data/__init__.py
+@@ -124,7 +125,7 @@ dfaf8ff9fdae22f556012437f0090a59360d9a3bdb2645f30ce7d0271016fbe9  ./investai_dat
+ 695bd037c268302316b73bbef27f1e4dfb58ac8b75fa73c555ef177eca8c82a5  ./investai_data/requirements.txt
+ ef480fd821308a77431dd6919b2c49c4fc2e97d0f4ef83e840d84ad8862e4028  ./investai_data/service.py
+ 6899f7581c02fae4756f7dcaf1b07ea9b1958710abd7d12f1b2dbe6dfdf7384d  ./investai_data/sources/__init__.py
+-667dee83d71151d4a6b5843fe0a4637f4e46ffb85807a5dc699548d35fa23f9c  ./investai_data/sources/_http.py
++1f6a9fbedfc5c34787d2c16131c4c978cca1de1ee2f28a6cd69dba843038aa15  ./investai_data/sources/_http.py
+ 66c9d2c00a9faf9a5ecce62c4be447260c19102c3ac7c426dc81ab024ab0ec52  ./investai_data/sources/binance.py
+ 5071fb6d5bc9fe316d53bfe282e47d095105c9cd6ef6720a7ac7b57639ea5782  ./investai_data/sources/csv_history.py
+ fcc916152451970f098f3e50cd8ccafa7b5968d0c2dd5f6d5bb7156c2b630f17  ./investai_data/sources/kucoin.py
+@@ -136,7 +137,7 @@ e6f604bab6b1c482e62eef159870f9f3012118e534e04ac52db8ff98baef7591  ./investai_dat
+ 2515b2e63d705517337940e2a605f702df833c3fce5ca2f28ce714b5f9adffe7  ./investai_data/tests/test_ingest.py
+ 3f8bf38693a8988c32d89d8360ad37334011d7d08ebcb481c1afff2eef7b3367  ./investai_data/tests/test_normalize.py
+ 6d1a5f253367c9e25c215427d78d9a077b6c76f3859a0a6f790a369f8a5f08e3  ./investai_data/tests/test_providers.py
+-5d5338bd02365efd7a7cd33ca6e8b940900d962608d8e4016735da7136fde356  ./investai_data/tests/test_sources.py
++1c8b6a59715e1f7a32d0de50f0245db740dd2ba4980c5cca55bdc1885b018170  ./investai_data/tests/test_sources.py
+ 90bc12f2eef3c52bb551b10b886aadc15eae26d3308bbdf7a5d23e1367f7cdc2  ./investai_data/tests/test_validators.py
+ 068cadd00a816e656354f10d91e80cd584c4c7a2819baa39431261279e68ae2e  ./investai_data/validators.py
+ fd45298059fc550abf50039558e584320a478172125507f4f2ec3fabc3f7af6a  ./investai_observability/README.md
+@@ -207,7 +208,7 @@ ac16e6520eacf931e77c19a591bd7f9eec454e4731d14d5d913017fd5772d701  ./investai_ris
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./markets/__init__.py
+ 297624bb4f99ca28d3cc9ce636569400fd8254c4529e877ab1603b4bb0a68541  ./markets/data_feed.py
+ 8f950a894381f0020d843dd17b27bff8f634c0194f9972ee08023f573e6b58d6  ./markets/live_analysis.py
+-65ae9afb0effbcbdf46dd8029bdce643e582a0dbd9b2ae04b860312cce16d36f  ./pyproject.toml
++45f98963982f110d995a2f155318aa681a7d9140d1c16b947fa000a3e3a41100  ./pyproject.toml
+ 55a6bc96bd28d3c2fa54bb57d3de3b4517ab69ff90db80392c693b89154b604c  ./requirements-dev.txt
+ 7007b811f723870e77870f9107b75d256f34515f993d9d37ee9a93947ee54865  ./scripts/integrate_atr.py
+ bb256fe718c13de7e35079de06811f9ba50ea74cdc483081038081b08a8fbf9a  ./scripts/run_quality.sh
+diff --git a/README.md b/README.md
+index 121be4efeabc6433ade5fcd3039d9b83a6e98fd4..ea2ede2dbc56ce9855f66ed6f45aa125e2847395 100644
+--- a/README.md
++++ b/README.md
+@@ -4,7 +4,9 @@ Plataforma modular de pesquisa de mercado, engenharia de dados, análise quantit
+ 
+ > **Aviso operacional:** backtests, dados históricos, regras e estimativas de risco não garantem resultados futuros. Resultados dependem da qualidade dos dados, das premissas de custos e do modelo de execução.
+ 
+-## Observabilidade e autodiagnostico — 0.8.0
++## Observabilidade e autodiagnostico — 0.8.1
++
++A manutencao 0.8.1 corrige a publicacao de snapshots SQLite em plataformas Android/Termux sem `os.link()`, mantendo a reserva exclusiva do destino e a politica de nao sobrescrita. A camada HTTP tambem fecha as respostas `HTTPError` para evitar vazamento de descritores.
+ 
+ O pacote `investai_observability` adiciona trilha de eventos SHA-256, metricas persistentes append-only, alertas OPEN/ACKNOWLEDGED/RESOLVED, monitores de DATA/RISK/MODEL, drift PSI, degradacao de previsoes e `SelfDiagnostic`. O `AnalysisOrchestrator` pode publicar eventos em um adapter opcional; falhas do backend sao reportadas sem interromper o pipeline analitico. Consulte `investai_observability/README.md` e `docs/OBSERVABILITY_OPERATIONS.md`.
+ 
+diff --git a/RELATORIO_ETAPA_0_8_1.md b/RELATORIO_ETAPA_0_8_1.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b6708c9ec67b07496ec62eab2399fe8840b9519
+--- /dev/null
++++ b/RELATORIO_ETAPA_0_8_1.md
+@@ -0,0 +1,62 @@
++# Relatorio tecnico — INVEST AI 0.8.1
++
++**Release:** 0.8.1, manutencao sobre 0.8.0.
++**Data:** 26/12/2026.
++**Modo:** `SIMULATION / advisory-only`.
++**Objetivo:** eliminar incompatibilidade de backup SQLite observada em Termux/Python 3.14.11 e fechar resposta HTTPError apos status 429/503.
++
++## 1. Evidencia de origem
++
++Na primeira execucao nativa da 0.8.0 informada pelo usuario, o ambiente foi Android 17/aarch64, Python 3.14.11 e SQLite 3.55.0. A suite registrou 825 testes aprovados, duas falhas e 1.115 subtestes aprovados. As duas falhas foram:
++
++- `test_backup_link_race_does_not_overwrite_target`: `unittest.mock.patch` nao encontrou `investai_core.storage.os.link`.
++- `test_verified_backup_and_restore`: a implementacao chamou `os.link`, ausente naquela build de Python Android.
++
++Tambem houve `ResourceWarning` relacionado a um `HTTPError 429` mantido aberto.
++
++## 2. Correcao de backup SQLite
++
++O caminho `overwrite=False` nao utiliza mais hard links. Depois de criar o snapshot temporario com a API nativa de backup SQLite, a rotina confirma `PRAGMA integrity_check` e `PRAGMA foreign_key_check`, fecha as conexoes e reserva o destino com `os.open(..., O_CREAT | O_EXCL, 0o000)`.
++
++A reserva exclusiva impede que outra chamada cooperante deste mesmo componente reserve o mesmo nome. O arquivo temporario ja validado e entao publicado por `os.replace`, dentro do mesmo diretorio/filesystem. A reserva e mantida aberta para acompanhar a identidade do inode. Em falhas, a limpeza compara `(st_dev, st_ino)` e remove apenas o inode criado pela propria chamada; se o destino foi substituido por outro arquivo, esse arquivo e preservado.
++
++`overwrite=True` continua separado e explicito; utiliza `os.replace` diretamente porque a substituicao foi autorizada pelo chamador.
++
++### Propriedades e limites
++
++- `O_EXCL` e a primitiva portavel usada para impedir duas chamadas cooperantes de criarem o mesmo destino.
++- A reserva fica com permissao `000` durante a curta janela anterior ao rename, reduzindo a possibilidade de leitura de um arquivo placeholder vazio.
++- A publicacao do snapshot validado e feita em uma operacao de rename.
++- Se o processo for encerrado abruptamente entre a reserva e o rename, pode restar um placeholder vazio sem permissao. Ele nao deve ser interpretado como backup valido; a remocao requer verificar que e um placeholder orfao, nunca apagar automaticamente um destino existente sem verificacao.
++- A protecao cobre publicadores que seguem o protocolo O_EXCL; um processo externo que deliberadamente remova a reserva pode interferir no caminho. A rotina verifica identidade antes da substituicao e na limpeza, mas nao implementa o syscall especifico Linux `renameat2(RENAME_NOREPLACE)`.
++
++## 3. Correcao HTTP
++
++`urllib.error.HTTPError` tambem carrega a resposta HTTP file-like. O handler agora fecha `exc.fp` antes de converter o erro em `ProviderError`. O status e a semantica de erro permanecem iguais; nenhuma resposta de erro vira dado de mercado.
++
++## 4. Testes adicionados/alterados
++
++- Corrida: outro publicador cria o destino entre a verificacao inicial e `O_EXCL`; o arquivo concorrente e preservado.
++- Falha de publicacao: o rename falha e a reserva propria e removida; arquivo temporario e limpo.
++- Substituicao externa da reserva: a limpeza nao remove o arquivo que assumiu o caminho.
++- Caminho de backup funciona mesmo quando `os.link` nao esta disponivel.
++- Dois backups concorrentes para o mesmo destino resultam em exatamente um publicador e um bloqueio; o banco final passa em `integrity_check`.
++- O snapshot restaurado continua passando em `integrity_check`.
++- `HTTPError 429` fecha a resposta subjacente.
++
++## 5. Validacao reproduzida
++
++- Linux x86_64, Python 3.13.5, pytest 9.0.2.
++- 832 testes e 1.115 subtestes aprovados.
++- Compilacao aprovada.
++- Cobertura combinada dos sete pacotes modulares: 90,4%.
++- Nenhum `ResourceWarning` observado na execucao final de cobertura.
++
++O patch incremental foi aplicado em uma copia limpa da 0.8.0 sem conflitos; o manifesto de 245 arquivos foi verificado; compileall e a suite nessa copia atualizada passaram (832 testes/1.115 subtestes). A comparacao de blobs GitHub confirmou que os arquivos-base criticos usados para construir o patch correspondem a branch publicada. O ZIP final passou em `unzip -t`, foi extraido em diretorio limpo e repetiu 245/245 hashes, compileall e 832 testes/1.115 subtestes, com 90,4% de cobertura. A validacao nativa da 0.8.1 ainda precisa ser repetida no Android/Termux. A execucao Linux comprova regressao nesta plataforma, nao compatibilidade total do Python 3.14.11 do aparelho.
++
++## 6. Seguranca e distribuicao
++
++- Modo consultivo/simulacao mantido.
++- Nenhuma credencial de corretora, ordem real ou integracao de execucao adicionada.
++- A 0.8.0 original e preservada como referencia.
++- `main` nao foi alterada; esta sessao nao fez commit/push/merge no GitHub.
+diff --git a/TEST_RESULTS.txt b/TEST_RESULTS.txt
+index b5ff638d8a98df2b3921ca84061509f97d2afe81..b151d90c9531accccdf1883e164d0eadccda8f52 100644
+--- a/TEST_RESULTS.txt
++++ b/TEST_RESULTS.txt
+@@ -1,36 +1,42 @@
+-INVEST AI 0.8.0 — RESULTADOS DE VALIDACAO
+-Data do marco: 25/12/2026
++INVEST AI 0.8.1 — RESULTADOS DE VALIDACAO
++Data: 26/12/2026
++Base: 0.8.0 (manutencao de compatibilidade Termux)
++Modo: SIMULATION / advisory-only
+ 
+-AMBIENTE OBSERVADO
+-- Python 3.13.5
+-- pytest 9.0.2
+-- SQLite 3.46.1
+-- Linux x86_64, glibc 2.41
+-- Termux PREFIX: nao detectado
++AMBIENTE DE VALIDACAO LOCAL
++- Python: 3.13.5
++- pytest: 9.0.2
++- Plataforma: Linux x86_64 / glibc
++- Android/Termux: NAO e o ambiente desta execucao
+ 
+-VALIDACAO FINAL
+-- compileall: APROVADO
+-- pytest -q: 827 passed, 1115 subtests passed
+-- scripts/run_quality.sh --coverage: 827 passed, 1115 subtests passed
+-- Cobertura combinada dos sete pacotes modulares: 90.4%
+-- ResourceWarning na execucao final de cobertura: nenhum observado
+-- scripts/termux_validate.sh: concluiu em Linux e repetiu a suite integral (827/1115)
+-- PATCH_0_8_0.diff: dry-run e aplicacao sem conflitos sobre copia limpa da base 0.7.0
+-- Manifesto na arvore atualizada pelo patch: 244/244 hashes confirmados
+-- Arvore atualizada pelo patch: 827 testes e 1115 subtestes aprovados
+-- ZIP: unzip -t sem erros; extracao em diretorio limpo
+-- Manifesto na extracao limpa do ZIP: 244/244 hashes confirmados
+-- MANIFEST.sha256 inclui os arquivos do projeto e exclui o proprio manifesto e o patch, evitando ciclo de hashes
+-- Suite na extracao limpa do ZIP: 827 testes e 1115 subtestes aprovados
++EVIDENCIA QUE MOTIVOU A CORRECAO (fornecida pelo usuario)
++- Android 17 / aarch64
++- Python 3.14.11
++- SQLite 3.55.0
++- Termux PREFIX presente
++- Versao 0.8.0: 825 passed, 2 failed, 1 warning, 1.115 subtests passed
++- Ambas as falhas decorriam de `os.link` ausente em `investai_core.storage`; o warning vinha de HTTPError 429 sem fechamento explicito.
+ 
+-LIMITACAO DE AMBIENTE
+-O script termux_validate.sh foi executado em Linux x86_64. Como PREFIX nao estava definido e a plataforma nao era Android, isto NAO constitui validacao nativa do Termux nem do aparelho de destino.
++VALIDACAO 0.8.1 NESTA SESSAO
++- `python -m pytest -q`: 832 passed, 1.115 subtests passed.
++- `bash scripts/run_quality.sh --coverage`: aprovado.
++- `python -m compileall`: aprovado pelo script.
++- Cobertura combinada dos sete pacotes modulares: 90,4%.
++- `ResourceWarning` na execucao final de cobertura: nenhum observado.
+ 
+-SEGURANCA / OPERACAO
+-- Modo: SIMULATION / advisory-only
+-- Credenciais de corretora: nao adicionadas
+-- Ordens reais: desabilitadas
+-- GitHub: sem commit, push ou merge
+-- 0.7.0 preservada como base separada
++CORRECOES
++- Backup sem overwrite: reserva O_CREAT|O_EXCL, snapshot verificado e publicacao sem dependencia de os.link.
++- Limpeza por identidade dispositivo/inode; preserva destino concorrente substituto.
++- overwrite=True: substituicao explicita via os.replace.
++- HTTPError: fechamento da resposta subjacente antes de ProviderError.
++- Testes adicionais para concorrencia real entre dois backups, corrida O_EXCL, falha de publicacao, destino concorrente, ausencia de os.link e resposta HTTP.
++- PATCH_0_8_1.diff: aplicacao sem conflitos sobre copia limpa da base 0.8.0; manifesto 245/245 valido.
++- Branch base GitHub consultada: arena/invest-ai-0.8.0, commit ea0c98c98766ec0c38a655a61ed0393728420c8c; blobs de storage.py, test_storage.py, _http.py, pyproject.toml e MANIFEST conferidos com os arquivos-base locais.
+ 
+-A cobertura e a suite automatizada nao substituem ensaio nativo no Termux, testes prolongados, auditoria externa ou validacao financeira independente.
++LIMITACOES
++- A 0.8.1 ainda nao foi executada no Termux; repetir no Android e obrigatorio.
++- A cobertura se refere aos sete pacotes modulares, nao a cobertura integral de todos os arquivos legados.
++- Nao e auditoria independente nem certificacao.
++- Execucao financeira continua desabilitada; nenhum segredo de corretora adicionado.
++- ZIP: `unzip -t` aprovado; extracao limpa: manifesto 245/245, compileall e 832 testes/1.115 subtestes aprovados; cobertura 90,4%.
++- Nao houve commit, push ou merge nesta sessao.
+diff --git a/docs/ARCHITECTURE_STATUS.md b/docs/ARCHITECTURE_STATUS.md
+index 4b3c9815c9ea8259ac4b478884a4b2b164f664d9..738bbf5ff7169e86500b10d210c1969e7db5aa19 100644
+--- a/docs/ARCHITECTURE_STATUS.md
++++ b/docs/ARCHITECTURE_STATUS.md
+@@ -1,12 +1,21 @@
+-# Estado da arquitetura — 25/12/2026 | release local 0.8.0
++# Estado da arquitetura — 26/12/2026 | release local 0.8.1
+ 
+ ## Base avaliada
+ 
+-A release 0.8.0 é uma cópia de trabalho derivada da base 0.7.0. As versões 0.7.0, 0.6.0 e 0.5.0 foram preservadas separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
++A release 0.8.1 é uma correção de manutenção sobre a 0.8.0, derivada originalmente da base 0.7.0. As versões 0.7.0, 0.6.0 e 0.5.0 foram preservadas separadamente. Nenhuma alteração foi enviada ou mesclada no GitHub; `main` permanece intacto. A validação desta release ocorre em Linux x86_64, não em Termux/Android.
+ 
+-A suíte final registrou 827 testes, 1.115 subtestes e 90,4% de cobertura combinada nos sete pacotes modulares; `compileall`, aplicação do patch, verificação de hashes e extração limpa do ZIP passaram. Tanto a cópia atualizada pelo patch quanto o ZIP extraído repetiram os 827 testes e 1.115 subtestes. O ambiente detectado foi Linux x86_64, sem `PREFIX`: a validação nativa no Termux/Android permanece pendente.
++A suíte final da 0.8.1 registrou 832 testes, 1.115 subtestes e 90,4% de cobertura combinada nos sete pacotes modulares; `compileall` e a suíte local passaram; o patch aplica sem conflitos sobre a cópia limpa 0.8.0 e os 245 hashes foram confirmados. O ZIP final ainda será verificado após empacotamento; a suíte local repetiu 832 testes e 1.115 subtestes. O ambiente detectado foi Linux x86_64, sem `PREFIX`: a validação nativa no Termux/Android permanece pendente.
+ 
+ 
++## Manutencao 0.8.1 — portabilidade de backup e HTTP
++
++- Evidencia real da primeira execucao no Termux: Android 17/aarch64, Python 3.14.11, SQLite 3.55.0; 825 testes passaram e dois testes falharam porque `os.link` nao existe no modulo `os` daquela build.
++- A publicacao sem sobrescrita foi alterada para reserva exclusiva `O_CREAT | O_EXCL` seguida de `os.replace` do snapshot ja validado. A limpeza so remove a reserva se dispositivo/inode ainda corresponderem ao arquivo criado pela chamada.
++- `overwrite=True` permanece explicito e usa substituicao atomica.
++- O transporte HTTP fecha a resposta interna de `HTTPError`, evitando manter o descritor aberto apos 429/503.
++- Validacao local desta manutencao: 832 testes, 1.115 subtestes, compileall aprovado, 90,4% de cobertura modular, sem `ResourceWarning` observado na execucao final de cobertura.
++- A validacao nativa 0.8.1 ainda esta pendente; Linux nao substitui a repeticao no Termux.
++
+ ## Entrega 0.8.0 — Observability
+ 
+ - Novo pacote `investai_observability`, dependente apenas de `investai_core`; nenhum pacote financeiro depende dele.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 46827861f0f8d3690d40da6ad033e3281811e145..22e2dcdfef5f1a037463210774ff2201963941cb 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -22,6 +22,7 @@ O roadmap amplia a plataforma por evidência e prioridade de risco. Os itens mar
+ 
+ ## P0 — Integridade da base e operação local
+ 
++- [x] Backup SQLite portavel sem `os.link`: reserva exclusiva `O_EXCL`, publicacao do snapshot verificado e testes de corrida/limpeza; HTTPError fecha resposta subjacente. Validado em Linux; repetir no Termux.
+ - Manter suíte integral e cobertura como bloqueadores obrigatórios de cada consolidação; ampliar cobertura especialmente nos adaptadores externos e nos caminhos de falha.
+ - [ ] Executar em Termux/Android; registrar versão do Python, SQLite, arquitetura e resultados no dispositivo de destino.
+ - Política operacional de backup fora do dispositivo, retenção, criptografia em repouso e ensaio periódico de restauração.
+diff --git a/docs/TERMUX_VALIDATION.md b/docs/TERMUX_VALIDATION.md
+index 8f09e8ccb4f2c0a4abaa0635644c0199b98915a7..6fdf7f983b4a9f01e31cccd682361677b4d71121 100644
+--- a/docs/TERMUX_VALIDATION.md
++++ b/docs/TERMUX_VALIDATION.md
+@@ -75,3 +75,21 @@ bash scripts/termux_validate.sh
+ ```
+ 
+ Só depois de todos os testes passarem no aparelho, compare configurações e dados locais manualmente. Não copie bancos por cima, não misture diretórios `memory/` e não aplique o patch a uma instalação modificada sem backup restaurável. Para a atualização incremental, a base deve ser uma cópia limpa da versão 0.7.0; valide `PATCH_0_8_0.diff` antes de qualquer substituição.
++
++
++## 0.8.1 — reteste da correcao Android
++
++A 0.8.1 corrige duas falhas observadas no primeiro ensaio nativo da 0.8.0 (Python 3.14.11 / Android 17 / aarch64): dependencia de `os.link` no backup SQLite e resposta HTTP 429 sem fechamento explicito.
++
++Instale a 0.8.1 em uma pasta nova e valide o manifesto antes de executar qualquer teste. Nao substitua `~/invest-ai` nem reutilize bancos da versao anterior:
++
++```bash
++mkdir -p ~/releases/invest-ai-0.8.1
++unzip ~/storage/downloads/INVEST_AI_0_8_1_2026-12-26.zip -d ~/releases/invest-ai-0.8.1
++cd ~/releases/invest-ai-0.8.1/INVEST_AI_0_8_1_2026-12-26
++sha256sum -c MANIFEST.sha256
++bash scripts/termux_validate.sh
++bash scripts/run_quality.sh --coverage
++```
++
++Criterios especificos: os testes `test_backup_exclusive_reservation_race_does_not_overwrite_target`, `test_backup_publication_failure_removes_only_own_reservation`, `test_backup_cleanup_preserves_replacement_of_our_reservation`, `test_backup_reservation_uses_exclusive_create_without_hard_links` e `test_get_json_closes_http_error_response` devem passar. O comando deve terminar sem falhas; registrar o output completo e a versao exata do Python/SQLite. A versao 0.8.0 original e a branch remota antiga devem permanecer preservadas ate o aceite.
+diff --git a/investai_core/storage.py b/investai_core/storage.py
+index d8853e395aa6276d3f560c5a59a5d268d27e8c87..419eaab14b009351d4dfeb5608e05f079126a53f 100644
+--- a/investai_core/storage.py
++++ b/investai_core/storage.py
+@@ -148,22 +148,66 @@ class Database:
+             if source_connection is not None:
+                 source_connection.close()
+ 
++        reservation_fd = None
++        reservation_identity = None
++        published = False
+         try:
+             if overwrite:
++                # Sobrescrita e sempre explicita e usa substituicao atomica.
+                 os.replace(temporary, destination)
++                published = True
+             else:
+-                # hard-link cria o nome final sem sobrescrever, mesmo se
+-                # outro processo criar o destino apos a verificacao inicial.
+-                os.link(temporary, destination)
+-                temporary.unlink()
++                # O Android/Termux pode nao expor os.link(). Reserve o nome
++                # final com O_CREAT|O_EXCL (arquivo sem permissao de leitura)
++                # e depois substitua a reserva pelo snapshot ja completo e
++                # validado. Publicadores deste mesmo componente nao conseguem
++                # reivindicar o destino durante a janela de publicacao.
++                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
++                if hasattr(os, "O_BINARY"):
++                    flags |= os.O_BINARY
++                reservation_fd = os.open(str(destination), flags, 0o000)
++                reserved = os.fstat(reservation_fd)
++                reservation_identity = (reserved.st_dev, reserved.st_ino)
++
++                # Confirma que o nome ainda aponta para a reserva que criamos.
++                current = destination.lstat()
++                if (current.st_dev, current.st_ino) != reservation_identity:
++                    raise StorageError(
++                        f"Reserva exclusiva do destino foi alterada: {destination}"
++                    )
++
++                # O rename substitui somente a reserva; o snapshot temporario
++                # ja foi fechado, validado por integrity_check/FK_check e esta
++                # no mesmo diretorio/filesystem do destino.
++                os.replace(temporary, destination)
++                published = True
+         except FileExistsError:
+-            temporary.unlink(missing_ok=True)
+             raise StorageError(f"Destino ja existe: {destination}") from None
++        except StorageError:
++            raise
+         except OSError as exc:
+-            temporary.unlink(missing_ok=True)
+             raise StorageError(
+                 f"Nao foi possivel publicar copia verificada: {exc}"
+             ) from exc
++        finally:
++            if reservation_fd is not None:
++                try:
++                    os.close(reservation_fd)
++                except OSError:
++                    pass
++            if not published and reservation_identity is not None:
++                # Remove somente a reserva criada por esta chamada; se outro
++                # processo substituiu seu inode, preserva o arquivo concorrente.
++                try:
++                    current = destination.lstat()
++                    if (current.st_dev, current.st_ino) == reservation_identity:
++                        destination.unlink()
++                except FileNotFoundError:
++                    pass
++                except OSError:
++                    # A falha de limpeza nao deve ocultar o erro principal.
++                    pass
++            temporary.unlink(missing_ok=True)
+         return destination
+ 
+     def backup_to(self, destination, *, overwrite: bool = False) -> Path:
+diff --git a/investai_core/tests/test_storage.py b/investai_core/tests/test_storage.py
+index 7d49228275a16986c966f2b2e939f3853d6acb8b..4f3cf3215822ff7ac3cc07ee25bf697ff0611391 100644
+--- a/investai_core/tests/test_storage.py
++++ b/investai_core/tests/test_storage.py
+@@ -151,16 +151,129 @@ class TestDatabase(unittest.TestCase):
+             self.db.backup_to(target_directory, overwrite=True)
+         self.assertEqual(list(target_directory.parent.glob(".destination-directory.*.tmp")), [])
+ 
+-    def test_backup_link_race_does_not_overwrite_target(self):
++    def test_backup_exclusive_reservation_race_does_not_overwrite_target(self):
++        import os
+         from unittest.mock import patch
++        import investai_core.storage as storage_mod
+ 
+         with self.db.connect() as con:
+             con.execute("CREATE TABLE data (value INTEGER)")
+-        with patch("investai_core.storage.os.link", side_effect=FileExistsError):
+-            with self.assertRaises(StorageError):
+-                self.db.backup_to(Path(self.tmp.name) / "race.db")
++        target = Path(self.tmp.name) / "race.db"
++        target_payload = b"created by competing publisher"
++        real_open = os.open
++
++        def competing_creator(path, flags, mode=0o777):
++            if Path(path) == target and flags & os.O_EXCL:
++                target.write_bytes(target_payload)
++            return real_open(path, flags, mode)
++
++        # Simula outro publicador vencendo a corrida imediatamente antes da
++        # reserva O_EXCL desta chamada.
++        with patch.object(storage_mod.os, "open", side_effect=competing_creator):
++            with self.assertRaisesRegex(StorageError, "Destino ja existe"):
++                self.db.backup_to(target)
++
++        self.assertEqual(target.read_bytes(), target_payload)
+         self.assertEqual(list(Path(self.tmp.name).glob(".race.db.*.tmp")), [])
+ 
++    def test_backup_publication_failure_removes_only_own_reservation(self):
++        from unittest.mock import patch
++        import investai_core.storage as storage_mod
++
++        with self.db.connect() as con:
++            con.execute("CREATE TABLE data (value INTEGER)")
++        target = Path(self.tmp.name) / "publish-failure.db"
++        with patch.object(
++            storage_mod.os, "replace", side_effect=OSError("rename failed")
++        ):
++            with self.assertRaisesRegex(StorageError, "Nao foi possivel publicar"):
++                self.db.backup_to(target)
++        self.assertFalse(target.exists())
++        self.assertEqual(
++            list(Path(self.tmp.name).glob(".publish-failure.db.*.tmp")), []
++        )
++
++    def test_two_concurrent_backups_cannot_overwrite_same_destination(self):
++        from concurrent.futures import ThreadPoolExecutor
++
++        sources = []
++        for name in ("first", "second"):
++            database = Database(Path(self.tmp.name) / f"{name}.db")
++            with database.connect() as con:
++                con.execute("CREATE TABLE marker (value TEXT NOT NULL)")
++                con.execute("INSERT INTO marker (value) VALUES (?)", (name,))
++            sources.append(database)
++
++        target = Path(self.tmp.name) / "concurrent-backup.db"
++
++        def publish(database):
++            try:
++                database.backup_to(target)
++                return "published"
++            except StorageError:
++                return "blocked"
++
++        with ThreadPoolExecutor(max_workers=2) as pool:
++            results = list(pool.map(publish, sources))
++
++        self.assertEqual(sorted(results), ["blocked", "published"])
++        with Database(target).connect() as con:
++            value = con.execute("SELECT value FROM marker").fetchone()[0]
++            self.assertIn(value, {"first", "second"})
++            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
++
++    def test_backup_cleanup_preserves_replacement_of_our_reservation(self):
++        from unittest.mock import patch
++        import investai_core.storage as storage_mod
++
++        with self.db.connect() as con:
++            con.execute("CREATE TABLE data (value INTEGER)")
++        target = Path(self.tmp.name) / "reservation-replaced.db"
++        competitor_payload = b"another process replaced the reservation"
++
++        def replace_reservation_with_competitor(_temporary, destination):
++            destination = Path(destination)
++            destination.unlink()
++            destination.write_bytes(competitor_payload)
++            raise OSError("simulated publication race")
++
++        with patch.object(
++            storage_mod.os, "replace", side_effect=replace_reservation_with_competitor
++        ):
++            with self.assertRaisesRegex(StorageError, "Nao foi possivel publicar"):
++                self.db.backup_to(target)
++
++        self.assertEqual(target.read_bytes(), competitor_payload)
++        self.assertEqual(
++            list(Path(self.tmp.name).glob(".reservation-replaced.db.*.tmp")), []
++        )
++
++    def test_backup_reservation_uses_exclusive_create_without_hard_links(self):
++        import os
++        from unittest.mock import patch
++        import investai_core.storage as storage_mod
++
++        with self.db.connect() as con:
++            con.execute("CREATE TABLE data (value INTEGER)")
++        target = Path(self.tmp.name) / "portable.db"
++        real_open = os.open
++        observed_flags = []
++
++        def recording_open(path, flags, mode=0o777):
++            if Path(path) == target:
++                observed_flags.append(flags)
++            return real_open(path, flags, mode)
++
++        with patch.object(storage_mod.os, "open", side_effect=recording_open):
++            # Simula exatamente a plataforma em que os.link nao existe.
++            with patch.object(storage_mod.os, "link", None, create=True):
++                self.assertEqual(self.db.backup_to(target), target)
++        self.assertEqual(len(observed_flags), 1)
++        self.assertTrue(observed_flags[0] & os.O_CREAT)
++        self.assertTrue(observed_flags[0] & os.O_EXCL)
++        with Database(target).connect() as con:
++            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
++
+ 
+ class TestMigrations(unittest.TestCase):
+     def setUp(self):
+diff --git a/investai_data/sources/_http.py b/investai_data/sources/_http.py
+index ddc1ada7943f84f1c4103c056271621d1980a8d4..d25065e9d7c6159946e15f8441f87a3a545efe49 100644
+--- a/investai_data/sources/_http.py
++++ b/investai_data/sources/_http.py
+@@ -29,7 +29,17 @@ def get_json(url: str, params: dict | None = None, timeout: float = DEFAULT_TIME
+                 raise ProviderError(f"HTTP {status} em {url}")
+             body = response.read()
+     except HTTPError as exc:
+-        raise ProviderError(f"HTTP {exc.code} em {url}") from exc
++        # HTTPError tambem e um response file-like; em varias plataformas o
++        # objeto mantem o socket/arquivo aberto ate close() explicito. Fechar
++        # aqui evita ResourceWarning em respostas como HTTP 429/503.
++        response = getattr(exc, "fp", None)
++        if response is not None:
++            try:
++                response.close()
++            except (OSError, ValueError):
++                # A falha no fechamento nao deve ocultar o status HTTP original.
++                pass
++        raise ProviderError(f"HTTP {exc.code} em {url}") from None
+     except (URLError, socket.timeout, TimeoutError, OSError) as exc:
+         raise ProviderError(
+             f"Falha de rede ao acessar {url}: {exc}"
+diff --git a/investai_data/tests/test_sources.py b/investai_data/tests/test_sources.py
+index bfc00b1363e76086c4d80b6657332a061ce6fac8..6d7728c6dde87943aac7c03dafb44c71b63dd7bf 100644
+--- a/investai_data/tests/test_sources.py
++++ b/investai_data/tests/test_sources.py
+@@ -44,6 +44,16 @@ class TestHttpTransport(unittest.TestCase):
+             with self.assertRaises(ProviderError):
+                 get_json("https://example.test/candles")
+ 
++    def test_get_json_closes_http_error_response(self):
++        response_file = MagicMock()
++        error = HTTPError(
++            "https://example.test/candles", 429, "limited", {}, response_file
++        )
++        with patch.object(http_mod, "urlopen", side_effect=error):
++            with self.assertRaisesRegex(ProviderError, "HTTP 429"):
++                get_json("https://example.test/candles")
++        response_file.close.assert_called_once_with()
++
+     def test_get_json_http_timeout_and_invalid_json(self):
+         error = HTTPError("https://example.test", 429, "limited", {}, None)
+         with patch.object(http_mod, "urlopen", side_effect=error):
+diff --git a/pyproject.toml b/pyproject.toml
+index 26228b9171ad351e3064893ef199ba36a99bb12e..7a5dd0cf79ad903275f68575f2bf054c3dd9471d 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,6 +1,6 @@
+ [project]
+ name = "invest-ai"
+-version = "0.8.0"
++version = "0.8.1"
+ description = "Plataforma modular de pesquisa quantitativa, dados e risco em modo de simulacao"
+ requires-python = ">=3.11"
+ readme = "README.md"

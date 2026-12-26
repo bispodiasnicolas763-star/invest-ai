@@ -1,6 +1,6 @@
 [project]
 name = "invest-ai"
-version = "0.8.0"
+version = "0.8.1"
 description = "Plataforma modular de pesquisa quantitativa, dados e risco em modo de simulacao"
 requires-python = ">=3.11"
 readme = "README.md"

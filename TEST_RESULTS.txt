@@ -1,36 +1,42 @@
-INVEST AI 0.8.0 — RESULTADOS DE VALIDACAO
-Data do marco: 25/12/2026
+INVEST AI 0.8.1 — RESULTADOS DE VALIDACAO
+Data: 26/12/2026
+Base: 0.8.0 (manutencao de compatibilidade Termux)
+Modo: SIMULATION / advisory-only
 
-AMBIENTE OBSERVADO
-- Python 3.13.5
-- pytest 9.0.2
-- SQLite 3.46.1
-- Linux x86_64, glibc 2.41
-- Termux PREFIX: nao detectado
+AMBIENTE DE VALIDACAO LOCAL
+- Python: 3.13.5
+- pytest: 9.0.2
+- Plataforma: Linux x86_64 / glibc
+- Android/Termux: NAO e o ambiente desta execucao
 
-VALIDACAO FINAL
-- compileall: APROVADO
-- pytest -q: 827 passed, 1115 subtests passed
-- scripts/run_quality.sh --coverage: 827 passed, 1115 subtests passed
-- Cobertura combinada dos sete pacotes modulares: 90.4%
-- ResourceWarning na execucao final de cobertura: nenhum observado
-- scripts/termux_validate.sh: concluiu em Linux e repetiu a suite integral (827/1115)
-- PATCH_0_8_0.diff: dry-run e aplicacao sem conflitos sobre copia limpa da base 0.7.0
-- Manifesto na arvore atualizada pelo patch: 244/244 hashes confirmados
-- Arvore atualizada pelo patch: 827 testes e 1115 subtestes aprovados
-- ZIP: unzip -t sem erros; extracao em diretorio limpo
-- Manifesto na extracao limpa do ZIP: 244/244 hashes confirmados
-- MANIFEST.sha256 inclui os arquivos do projeto e exclui o proprio manifesto e o patch, evitando ciclo de hashes
-- Suite na extracao limpa do ZIP: 827 testes e 1115 subtestes aprovados
+EVIDENCIA QUE MOTIVOU A CORRECAO (fornecida pelo usuario)
+- Android 17 / aarch64
+- Python 3.14.11
+- SQLite 3.55.0
+- Termux PREFIX presente
+- Versao 0.8.0: 825 passed, 2 failed, 1 warning, 1.115 subtests passed
+- Ambas as falhas decorriam de `os.link` ausente em `investai_core.storage`; o warning vinha de HTTPError 429 sem fechamento explicito.
 
-LIMITACAO DE AMBIENTE
-O script termux_validate.sh foi executado em Linux x86_64. Como PREFIX nao estava definido e a plataforma nao era Android, isto NAO constitui validacao nativa do Termux nem do aparelho de destino.
+VALIDACAO 0.8.1 NESTA SESSAO
+- `python -m pytest -q`: 832 passed, 1.115 subtests passed.
+- `bash scripts/run_quality.sh --coverage`: aprovado.
+- `python -m compileall`: aprovado pelo script.
+- Cobertura combinada dos sete pacotes modulares: 90,4%.
+- `ResourceWarning` na execucao final de cobertura: nenhum observado.
 
-SEGURANCA / OPERACAO
-- Modo: SIMULATION / advisory-only
-- Credenciais de corretora: nao adicionadas
-- Ordens reais: desabilitadas
-- GitHub: sem commit, push ou merge
-- 0.7.0 preservada como base separada
+CORRECOES
+- Backup sem overwrite: reserva O_CREAT|O_EXCL, snapshot verificado e publicacao sem dependencia de os.link.
+- Limpeza por identidade dispositivo/inode; preserva destino concorrente substituto.
+- overwrite=True: substituicao explicita via os.replace.
+- HTTPError: fechamento da resposta subjacente antes de ProviderError.
+- Testes adicionais para concorrencia real entre dois backups, corrida O_EXCL, falha de publicacao, destino concorrente, ausencia de os.link e resposta HTTP.
+- PATCH_0_8_1.diff: aplicacao sem conflitos sobre copia limpa da base 0.8.0; manifesto 245/245 valido.
+- Branch base GitHub consultada: arena/invest-ai-0.8.0, commit ea0c98c98766ec0c38a655a61ed0393728420c8c; blobs de storage.py, test_storage.py, _http.py, pyproject.toml e MANIFEST conferidos com os arquivos-base locais.
 
-A cobertura e a suite automatizada nao substituem ensaio nativo no Termux, testes prolongados, auditoria externa ou validacao financeira independente.
+LIMITACOES
+- A 0.8.1 ainda nao foi executada no Termux; repetir no Android e obrigatorio.
+- A cobertura se refere aos sete pacotes modulares, nao a cobertura integral de todos os arquivos legados.
+- Nao e auditoria independente nem certificacao.
+- Execucao financeira continua desabilitada; nenhum segredo de corretora adicionado.
+- ZIP: `unzip -t` aprovado; extracao limpa: manifesto 245/245, compileall e 832 testes/1.115 subtestes aprovados; cobertura 90,4%.
+- Nao houve commit, push ou merge nesta sessao.
